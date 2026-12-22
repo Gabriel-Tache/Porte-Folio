@@ -13,53 +13,40 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/line.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=31">
   <link rel="shortcut icon" href="https://gabriel-tache.github.io/PF-Final/Capture%20d'%C3%A9cran%202025-03-05%20144338.png" type="image/x-icon">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" rel="stylesheet">
 
   <title>Gabriel Taché | Ingénieur Cybersécurité, Systèmes &amp; Réseaux</title>
 </head>
 <body>
-  <!-- MOTEUR OPTIQUE SVG LIQUID GLASS (PUISSANCE D'ORIGINE RESTAURÉE SUR DESKTOP) -->
+  <!-- MOTEUR OPTIQUE SVG LIQUID GLASS V31 (PIPELINE BLINK NATIF + PRIMITIVES sRGB EXPLICITES) -->
   <svg class="svg-optical-engine" aria-hidden="true">
     <defs>
-      <!-- 1. Filtre Optique de la Navbar (45px center, 30% RVB dispersion : R=31.5, G=45.0, B=58.5) -->
+      <!-- 1. Filtre Optique de la Navbar (Réfraction C2 + Dispersion Chromatique RVB 3 canaux) -->
       <filter id="lg-navbar-filter" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feImage id="lg-navbar-map" result="normalMap" preserveAspectRatio="none" />
-        <feDisplacementMap id="lg-nav-disp-r" in="SourceGraphic" in2="normalMap" scale="31.5" xChannelSelector="R" yChannelSelector="G" result="dispR" />
-        <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="chanR" />
-        <feDisplacementMap id="lg-nav-disp-g" in="SourceGraphic" in2="normalMap" scale="45.0" xChannelSelector="R" yChannelSelector="G" result="dispG" />
-        <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="chanG" />
-        <feDisplacementMap id="lg-nav-disp-b" in="SourceGraphic" in2="normalMap" scale="58.5" xChannelSelector="R" yChannelSelector="G" result="dispB" />
-        <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="chanB" />
-        <feComposite in="chanR" in2="chanG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="rg" />
-        <feComposite in="rg" in2="chanB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="refracted" />
+        <feImage id="lg-navbar-map" result="normalMap" preserveAspectRatio="none" color-interpolation-filters="sRGB" />
+        <feDisplacementMap id="lg-nav-disp-r" in="SourceGraphic" in2="normalMap" scale="31.5" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispR" />
+        <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="chanR" />
+        <feDisplacementMap id="lg-nav-disp-g" in="SourceGraphic" in2="normalMap" scale="45.0" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispG" />
+        <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="chanG" />
+        <feDisplacementMap id="lg-nav-disp-b" in="SourceGraphic" in2="normalMap" scale="58.5" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispB" />
+        <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="chanB" />
+        <feComposite in="chanR" in2="chanG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="rg" />
+        <feComposite in="rg" in2="chanB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="refracted" />
       </filter>
 
-      <!-- 2. Filtre Optique pour Panneaux -->
-      <filter id="lg-panel-filter" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feImage id="lg-panel-map" result="panelMap" preserveAspectRatio="none" />
-        <feDisplacementMap in="SourceGraphic" in2="panelMap" scale="28.0" xChannelSelector="R" yChannelSelector="G" result="pR" />
-        <feColorMatrix in="pR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="pcR" />
-        <feDisplacementMap in="SourceGraphic" in2="panelMap" scale="40.0" xChannelSelector="R" yChannelSelector="G" result="pG" />
-        <feColorMatrix in="pG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="pcG" />
-        <feDisplacementMap in="SourceGraphic" in2="panelMap" scale="52.0" xChannelSelector="R" yChannelSelector="G" result="pB" />
-        <feColorMatrix in="pB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="pcB" />
-        <feComposite in="pcR" in2="pcG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="pcRG" />
-        <feComposite in="pcRG" in2="pcB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="panelRefracted" />
-      </filter>
-
-      <!-- 3. Filtre Optique pour tous les Boutons, Tags & Badges autonomes (.lg-btn : R=24.6, G=35.1, B=45.6) -->
+      <!-- 2. Filtre Optique pour Boutons, Tags & Badges autonomes (.lg-btn) -->
       <filter id="lg-btn-filter" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feImage id="lg-btn-map" result="btnMap" preserveAspectRatio="none" />
-        <feDisplacementMap id="lg-btn-disp-r" in="SourceGraphic" in2="btnMap" scale="24.6" xChannelSelector="R" yChannelSelector="G" result="bR" />
-        <feColorMatrix in="bR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cR" />
-        <feDisplacementMap id="lg-btn-disp-g" in="SourceGraphic" in2="btnMap" scale="35.1" xChannelSelector="R" yChannelSelector="G" result="bG" />
-        <feColorMatrix in="bG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cG" />
-        <feDisplacementMap id="lg-btn-disp-b" in="SourceGraphic" in2="btnMap" scale="45.6" xChannelSelector="R" yChannelSelector="G" result="bB" />
-        <feColorMatrix in="bB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cB" />
-        <feComposite in="cR" in2="cG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="cRG" />
-        <feComposite in="cRG" in2="cB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="btnRefracted" />
+        <feImage id="lg-btn-map" result="btnMap" preserveAspectRatio="none" color-interpolation-filters="sRGB" />
+        <feDisplacementMap id="lg-btn-disp-r" in="SourceGraphic" in2="btnMap" scale="24.6" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bR" />
+        <feColorMatrix in="bR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="cR" />
+        <feDisplacementMap id="lg-btn-disp-g" in="SourceGraphic" in2="btnMap" scale="35.1" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bG" />
+        <feColorMatrix in="bG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="cG" />
+        <feDisplacementMap id="lg-btn-disp-b" in="SourceGraphic" in2="btnMap" scale="45.6" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bB" />
+        <feColorMatrix in="bB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="cB" />
+        <feComposite in="cR" in2="cG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="cRG" />
+        <feComposite in="cRG" in2="cB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="btnRefracted" />
       </filter>
     </defs>
   </svg>
@@ -191,7 +178,7 @@
         <div class="featured-image">
           <div class="image-wrapper">
             <div class="image-backdrop"></div>
-            <img src="https://gabriel-tache.github.io/Porte-Folio/Photo-CV1.jpg" alt="Portrait de Gabriel Taché" class="profile-img" fetchpriority="high">
+            <img src="https://gabriel-tache.github.io/Porte-Folio/Photo-CV1.jpg" alt="Portrait de Gabriel Taché" class="profile-img" crossorigin="anonymous" fetchpriority="high">
           </div>
         </div>
       </section>
@@ -414,7 +401,7 @@
                 <span class="mockup-url">https://dockleaner.sec/dashboard/audit</span>
               </div>
               <div class="mockup-body">
-                <img src="https://raw.githubusercontent.com/Gabriel-Tache/Porte-Folio/refs/heads/main/PFE3.png" alt="Interface de la plateforme Doc(k)leaner" class="pfe-fixed-img" loading="lazy">
+                <img src="https://raw.githubusercontent.com/Gabriel-Tache/Porte-Folio/refs/heads/main/PFE3.png" alt="Interface de la plateforme Doc(k)leaner" class="pfe-fixed-img" crossorigin="anonymous" loading="lazy">
               </div>
             </div>
             <div class="pfe-badges-row">
@@ -870,6 +857,7 @@
 
   <script src="https://unpkg.com/typed.js@2.0.16/dist/typed.umd.js" defer></script>
   <script src="https://unpkg.com/scrollreveal" defer></script>
-  <script src="script.js" defer></script>
+  <script src="liquid-glass.js?v=31" defer></script>
+  <script src="script.js?v=31" defer></script>
 </body>
 </html>
