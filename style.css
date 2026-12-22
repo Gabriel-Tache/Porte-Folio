@@ -227,27 +227,26 @@ body.dark .ambient-bg {
   position: fixed;
   top: 0;
   left: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
+  width: 2px;
+  height: 2px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  -webkit-clip-path: inset(50%);
   pointer-events: none;
-  z-index: -1;
 }
 
-/* Surface principale de la Navbar (Liquid Glass C2 pur sans blur parasite) */
+/* Surface principale de la Navbar (Liquid Glass C2 pur — 0px blur central) */
 .lg-surface,
 #liquidNavbar.lg-surface {
   position: relative;
-  background: var(--lg-navbar-bg) !important;
-  backdrop-filter: url(#lg-navbar-filter) !important;
-  -webkit-backdrop-filter: url(#lg-navbar-filter) !important;
+  background: var(--lg-navbar-bg);
   box-shadow:
     inset 0 1.75px 1px 0 var(--lg-border-top),
     inset 0 -1.5px 1px 0 var(--lg-border-bottom),
     inset 0 0 0 1px var(--lg-outer-ring),
-    var(--lg-shadow) !important;
+    var(--lg-shadow);
   transform: translate3d(0, 0, 0);
-  will-change: transform, backdrop-filter;
+  overflow: hidden;
 }
 
 .lg-surface::before {
@@ -281,12 +280,10 @@ body.dark .lg-surface::before,
 }
 
 
-/* Boutons, Tags & Badges autonomes sur la page (0px Blur Refraction) */
+/* Boutons, Tags & Badges autonomes sur la page (0px Blur Refraction, activés par IntersectionObserver) */
 .lg-btn {
   position: relative;
   background: var(--lg-page-btn-bg);
-  backdrop-filter: url(#lg-btn-filter);
-  -webkit-backdrop-filter: url(#lg-btn-filter);
   box-shadow:
     inset 0 1.75px 1px 0 var(--lg-border-top),
     inset 0 -1.5px 1px 0 var(--lg-border-bottom),
@@ -297,7 +294,6 @@ body.dark .lg-surface::before,
     box-shadow 0.2s ease,
     background 0.2s ease,
     color 0.2s ease;
-  transform: translate3d(0, 0, 0);
 }
 
 .lg-btn:hover {
@@ -324,8 +320,6 @@ body.dark .lg-surface::before,
   background: var(--lg-page-btn-bg);
   color: var(--text-main);
   border: 1px solid var(--lg-outer-ring);
-  backdrop-filter: url(#lg-btn-filter);
-  -webkit-backdrop-filter: url(#lg-btn-filter);
   box-shadow:
     inset 0 1.75px 1px 0 var(--lg-border-top),
     inset 0 -1.5px 1px 0 var(--lg-border-bottom),
@@ -1817,8 +1811,6 @@ footer {
   background: var(--lg-page-btn-bg);
   color: var(--first-color);
   border: 1px solid var(--lg-outer-ring);
-  backdrop-filter: url(#lg-btn-filter);
-  -webkit-backdrop-filter: url(#lg-btn-filter);
   box-shadow: var(--lg-shadow), inset 0 1.75px 1px var(--lg-border-top);
   display: flex;
   align-items: center;
@@ -2869,7 +2861,7 @@ body.dark .pmodal__dialog,
   font-weight: 600 !important;
 }
 
-/* 4. PRIORITÉ ABSOLUE LIQUID GLASS SUR TOUS LES BOUTONS, TAGS, FILTRES & CTA DE LA PAGE */
+/* 4. BOUTONS, TAGS, FILTRES & CTA DE LA PAGE — HARMONISATION LIQUID GLASS */
 .badge-status.lg-btn,
 .icon.lg-btn,
 .role-badge.lg-btn,
@@ -2884,41 +2876,37 @@ body.dark .pmodal__dialog,
 .contact-btn-box.lg-btn,
 .copy-email-btn.lg-btn,
 .btn-glass.lg-btn {
-  background: var(--lg-page-btn-bg) !important;
-  backdrop-filter: url(#lg-btn-filter) !important;
-  -webkit-backdrop-filter: url(#lg-btn-filter) !important;
-  border: none !important;
-  border-radius: 9999px !important;
+  background: var(--lg-page-btn-bg);
+  border: none;
+  border-radius: 9999px;
   box-shadow:
     inset 0 1.75px 1px 0 var(--lg-border-top),
     inset 0 -1.5px 1px 0 var(--lg-border-bottom),
     inset 0 0 0 1px var(--lg-outer-ring),
-    0 6px 18px -4px rgba(15, 23, 42, 0.08) !important;
+    0 6px 18px -4px rgba(15, 23, 42, 0.08);
   text-shadow: var(--lg-text-crisp);
 }
 
 .contact-btn-box.lg-btn {
-  border-radius: 20px !important;
+  border-radius: 20px;
 }
 
 .project-cta.lg-btn {
-  padding: 8px 16px !important;
+  padding: 8px 16px;
 }
 
 .btn-primary.lg-btn,
 .filter-btn.lg-btn.active {
-  background: var(--lg-blue-tint) !important;
-  backdrop-filter: url(#lg-btn-filter) !important;
-  -webkit-backdrop-filter: url(#lg-btn-filter) !important;
-  color: #ffffff !important;
-  border: none !important;
-  border-radius: 9999px !important;
-  text-shadow: 0 1px 2px rgba(10, 16, 60, 0.45) !important;
+  background: var(--lg-blue-tint);
+  color: #ffffff;
+  border: none;
+  border-radius: 9999px;
+  text-shadow: 0 1px 2px rgba(10, 16, 60, 0.45);
   box-shadow:
     inset 0 1.75px 1px rgba(255, 255, 255, 0.86),
     inset 0 -1.5px 1.5px rgba(10, 20, 80, 0.55),
     inset 0 0 0 1px rgba(255, 255, 255, 0.42),
-    0 10px 24px -4px rgba(50, 67, 214, 0.4) !important;
+    0 10px 24px -4px rgba(50, 67, 214, 0.4);
 }
 
 /* Compensation du padding-top du Hero pour la Navbar fixe */
@@ -2974,139 +2962,199 @@ body.dark .nav-links a {
 }
 
 /* =========================================================================
-   MOTEUR LIQUID GLASS V28 — CHROMIUM DESKTOP SVG & FALLBACK APPLE FROSTED GLASS
+   MOTEUR OPTIQUE UNIVERSEL LIQUID GLASS V31 (BLINK_SVG / WEBGL_GPU / LIGHT_MIRROR)
+   Zéro fallback flouté : transparence cristalline 0px blur sur 100% des moteurs
    ========================================================================= */
 
-/* 1. Par défaut sur Chromium Desktop (> 1020px) : Réfraction SVG pure */
-.lg-surface,
-#liquidNavbar.lg-surface {
-  position: relative;
-  background: var(--lg-navbar-bg) !important;
-  backdrop-filter: url(#lg-navbar-filter) !important;
-  -webkit-backdrop-filter: url(#lg-navbar-filter) !important;
+/* --- PIPELINE A (BLINK_SVG) : Chrome, Brave, Opera, Edge Desktop & Android --- */
+html[data-lg-pipeline="svg"] #liquidNavbar.lg-surface {
+  background: var(--lg-navbar-bg);
+  backdrop-filter: url(#lg-navbar-filter);
+  -webkit-backdrop-filter: url(#lg-navbar-filter);
   box-shadow:
     inset 0 1.75px 1px 0 var(--lg-border-top),
     inset 0 -1.5px 1px 0 var(--lg-border-bottom),
     inset 0 0 0 1px var(--lg-outer-ring),
-    var(--lg-shadow) !important;
+    var(--lg-shadow);
+}
+
+html[data-lg-pipeline="svg"] .lg-btn.lg-in-view {
+  backdrop-filter: url(#lg-btn-filter);
+  -webkit-backdrop-filter: url(#lg-btn-filter);
   transform: translate3d(0, 0, 0);
+}
+
+html[data-lg-pipeline="svg"] .lg-btn.lg-in-view:hover {
+  transform: translate3d(0, -1.5px, 0);
+}
+
+html[data-lg-pipeline="svg"] .lg-btn.lg-in-view:active {
+  transform: scale(0.95);
+}
+
+/* --- PIPELINE B (WEBGL_GPU — Défaut Safari macOS/iOS & Firefox Desktop/Android)
+   & PIPELINE C (LIGHT_MIRROR — Mode diagnostic ?lg_engine=mirror) --- */
+html[data-lg-pipeline="webgl"] #liquidNavbar.lg-surface,
+html[data-lg-pipeline="mirror"] #liquidNavbar.lg-surface {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--lg-shadow);
   overflow: hidden;
 }
 
-/* 2. Fallback Apple Frosted Liquid Glass (Safari macOS/iOS, Firefox & Mobile) :
-      Flou optique soigné, saturation riche et double biseau spéculaire 3D */
-body.lg-safari-engine #liquidNavbar.lg-surface {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.58) 0%,
-    rgba(244, 247, 255, 0.36) 100%
-  ) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(190%) contrast(104%) !important;
-  backdrop-filter: blur(16px) saturate(190%) contrast(104%) !important;
+.lg-webgl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Conteneur Light-DOM diagnostic (?lg_engine=mirror, sans Shadow DOM ni contain:strict) */
+.lg-light-mirror-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+.lg-light-mirror-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--bg-main);
+  pointer-events: none;
+}
+
+.lg-light-mirror-doc {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: 0 0;
+}
+
+.lg-light-mirror-doc *,
+.lg-light-mirror-doc *::before,
+.lg-light-mirror-doc *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  will-change: auto !important;
+}
+
+/* Couche de teinte cristalline + double biseau spéculaire 3D au-dessus du shader WebGL */
+.lg-mirror-tint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lg-navbar-bg);
   box-shadow:
-    inset 0 1.75px 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1.5px 1px 0 rgba(50, 67, 214, 0.22),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.80),
-    0 14px 36px -6px rgba(15, 23, 42, 0.10),
-    0 2px 8px -2px rgba(50, 67, 214, 0.06) !important;
+    inset 0 1.75px 1px 0 var(--lg-border-top),
+    inset 0 -1.5px 1px 0 var(--lg-border-bottom),
+    inset 0 0 0 1px var(--lg-outer-ring);
+  pointer-events: none;
+  z-index: 1;
 }
 
-body.dark.lg-safari-engine #liquidNavbar.lg-surface {
+/* Boutons .lg-btn sur Safari macOS/iOS & Firefox : 0px blur cristallin + biseau prismatique Fresnel */
+html[data-lg-pipeline="webgl"] .lg-btn.lg-in-view,
+html[data-lg-pipeline="mirror"] .lg-btn.lg-in-view {
+  backdrop-filter: saturate(175%) contrast(106%) brightness(102%);
+  -webkit-backdrop-filter: saturate(175%) contrast(106%) brightness(102%);
+}
+
+html[data-lg-pipeline="webgl"] .lg-btn.lg-in-view::after,
+html[data-lg-pipeline="mirror"] .lg-btn.lg-in-view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
   background: linear-gradient(
-    180deg,
-    rgba(18, 25, 45, 0.66) 0%,
-    rgba(12, 17, 32, 0.48) 100%
-  ) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(190%) contrast(106%) !important;
-  backdrop-filter: blur(16px) saturate(190%) contrast(106%) !important;
-  box-shadow:
-    inset 0 1.75px 1px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -1.5px 1px 0 rgba(99, 120, 255, 0.32),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-    0 16px 40px -6px rgba(0, 0, 0, 0.55) !important;
+    135deg,
+    rgba(255, 255, 255, 0.80) 0%,
+    rgba(56, 189, 248, 0.25) 38%,
+    rgba(99, 102, 241, 0.25) 72%,
+    rgba(255, 255, 255, 0.54) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
-/* Boutons .lg-btn en mode Fallback (Safari, iOS, Firefox) */
-body.lg-safari-engine .badge-status.lg-btn,
-body.lg-safari-engine .icon.lg-btn,
-body.lg-safari-engine .role-badge.lg-btn,
-body.lg-safari-engine .entity-pill-logo.lg-btn,
-body.lg-safari-engine .tech-tags span.lg-btn,
-body.lg-safari-engine .pfe-badge.lg-btn,
-body.lg-safari-engine .skills-list span.lg-btn,
-body.lg-safari-engine .filter-btn.lg-btn,
-body.lg-safari-engine .project-category-tag.lg-btn,
-body.lg-safari-engine .project-mini-tags span.lg-btn,
-body.lg-safari-engine .project-cta.lg-btn,
-body.lg-safari-engine .contact-btn-box.lg-btn,
-body.lg-safari-engine .copy-email-btn.lg-btn,
-body.lg-safari-engine .btn-glass.lg-btn,
-body.lg-safari-engine .back-to-top.lg-btn {
-  -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-  backdrop-filter: blur(10px) saturate(180%) !important;
+html[data-lg-pipeline="webgl"] body.dark .lg-btn.lg-in-view::after,
+html[data-lg-pipeline="mirror"] body.dark .lg-btn.lg-in-view::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.38) 0%,
+    rgba(56, 189, 248, 0.24) 38%,
+    rgba(99, 120, 255, 0.30) 72%,
+    rgba(255, 255, 255, 0.20) 100%
+  );
 }
 
-body.lg-safari-engine .btn-primary.lg-btn,
-body.lg-safari-engine .filter-btn.lg-btn.active {
-  -webkit-backdrop-filter: blur(10px) saturate(190%) !important;
-  backdrop-filter: blur(10px) saturate(190%) !important;
+/* Exclusion stricte des conteneurs opaques (Modale Projet & Tiroir Mobile) */
+.pmodal__dialog .lg-btn,
+.mobile-nav-drawer .lg-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
-/* 3. Sur Mobile & Tablette (<= 1020px, tous navigateurs) :
-      Application automatique du Frosted Liquid Glass pour éliminer 100% de la divergence */
-@media (max-width: 1020px) {
-  #liquidNavbar.lg-surface {
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.60) 0%,
-      rgba(244, 247, 255, 0.40) 100%
-    ) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(190%) contrast(104%) !important;
-    backdrop-filter: blur(16px) saturate(190%) contrast(104%) !important;
-    box-shadow:
-      inset 0 1.75px 1px 0 rgba(255, 255, 255, 0.96),
-      inset 0 -1.5px 1px 0 rgba(50, 67, 214, 0.22),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.80),
-      0 12px 30px -6px rgba(15, 23, 42, 0.12) !important;
-  }
+.pmodal__dialog .lg-btn::after,
+.mobile-nav-drawer .lg-btn::after {
+  display: none !important;
+}
 
-  body.dark #liquidNavbar.lg-surface {
-    background: linear-gradient(
-      180deg,
-      rgba(18, 25, 45, 0.68) 0%,
-      rgba(12, 17, 32, 0.50) 100%
-    ) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(190%) contrast(106%) !important;
-    backdrop-filter: blur(16px) saturate(190%) contrast(106%) !important;
-    box-shadow:
-      inset 0 1.75px 1px 0 rgba(255, 255, 255, 0.38),
-      inset 0 -1.5px 1px 0 rgba(99, 120, 255, 0.32),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-      0 14px 34px -6px rgba(0, 0, 0, 0.55) !important;
+/* --- ACCESSIBILITÉ : prefers-reduced-motion conserve l'optique Liquid Glass --- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
+  .profile-img,
+  .pulse-dot {
+    animation: none !important;
+  }
+  .nav-active-pill,
+  .nav-wrapper {
+    transition-duration: 0.01ms !important;
+  }
+}
 
-  .badge-status.lg-btn,
-  .icon.lg-btn,
-  .role-badge.lg-btn,
-  .entity-pill-logo.lg-btn,
-  .tech-tags span.lg-btn,
-  .pfe-badge.lg-btn,
-  .skills-list span.lg-btn,
-  .filter-btn.lg-btn,
-  .project-category-tag.lg-btn,
-  .project-mini-tags span.lg-btn,
-  .project-cta.lg-btn,
-  .contact-btn-box.lg-btn,
-  .copy-email-btn.lg-btn,
-  .btn-glass.lg-btn,
-  .back-to-top.lg-btn {
-    -webkit-backdrop-filter: blur(10px) saturate(180%) !important;
-    backdrop-filter: blur(10px) saturate(180%) !important;
-  }
+/* --- HUD DE DIAGNOSTIC EXPLICITE (?lg_debug=1 uniquement) --- */
+.lg-debug-hud {
+  position: fixed;
+  bottom: 14px;
+  left: 14px;
+  z-index: 9999;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: rgba(11, 14, 20, 0.90);
+  color: #e2e8f0;
+  border: 1px solid rgba(99, 120, 255, 0.38);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+}
 
-  .btn-primary.lg-btn,
-  .filter-btn.lg-btn.active {
-    -webkit-backdrop-filter: blur(10px) saturate(190%) !important;
-    backdrop-filter: blur(10px) saturate(190%) !important;
-  }
+.lg-debug-hud code {
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+}
+
+.lg-debug-hud a {
+  color: #a5b4fc;
+  text-decoration: underline;
 }
