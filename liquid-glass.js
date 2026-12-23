@@ -1,53 +1,43 @@
 /*
 ================================================================================
-MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V33 — OPTIQUE MOBILE SUBTILE,
-HYBRIDE CŒUR CRISTALLIN 120Hz + BISEAU SNELL 3D, SYNCHRO INSTANTANÉE & VSYNC iOS
+MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V34 — COURBE MÉNISQUE C3 SANS COUTURE
+OVALE INTERNE, BISEAU DOUX ÉLARGI, SPÉCULAIRE D'ARÊTE DÉCOUPLÉ & BAYER 4x4 SVG
 --------------------------------------------------------------------------------
 Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) :
 
-1. Hybride Cœur Cristallin 120 Hz + Biseau Réfractant Snell 3D (WEBGL_GPU) :
-   - Couloir central plat (`inwardDist >= bezel + feather`) 100 % transparent vers
-     le DOM natif Retina `@3x` : défilement compositeur natif 60/120 Hz sans aucun
-     effet « image par image », netteté native absolue, zéro dérive de viewport.
-   - Biseau périphérique optique (8 px subtil mobile / 15.5 px élégant desktop) :
-     réfraction plano-convexe C2 (5 bandes spectrales Snell), dispersion prismatique
-     raffinée, et spéculaire de Fresnel continu non masqué en alpha prémultiplié
-     natif Metal (`premultipliedAlpha: true`, `0 <= rgb <= a <= 1`).
-   - Teinte 100 % unifiée dans `.lg-mirror-tint` (zéro double teinte shader).
+1. Hybride Cœur Cristallin 120 Hz + Biseau Ménisque C3 Sans Couture (WEBGL_GPU) :
+   - Profil de pente strictement C3-asymptotique (`mix(q^2, q^3, 0.25)` où
+     `q = smootherstep(0, 1, w)`) : dérivées 1re à 5e nulles à `inwardDist == bezel`
+     -> élimination mathématique complète de la bande de Mach ovale interne.
+   - Découplage total entre le spéculaire d'arête fine (`exp(-inwardDist / rimDecay)`,
+     concentré sur les 2–4 px externes) et le biseau réfractant (`12.5 px` mobile /
+     `20.5 px` desktop) avec feathering `refractAlpha` C2 large (7.75–11.1 px)
+     et correspondance chromatique exacte de `.ambient-bg` (0 saut de luminance).
+   - Saturation prismatique douce `pow(edgeEnergy, 2.6)` limitée à l'arête externe.
 
-2. Blindage absolu du portrait `.profile-img` (Bug #1 — 0 trait blanc, 0 couture) :
-   - Cœur central 100 % DOM natif + transition sans déplacement (`n2d = 0`) sur
-     l'anneau de raccord du biseau + spéculaire Fresnel continu sans creux arqué
-     + clamp anti-aspiration des rayons adjacents.
+2. Pipeline BLINK_SVG sans marche 8 bits (Chrome, Brave, Opera, Edge) :
+   - Même courbe C3 `mix(q^2, q^3, 0.25)` dans `evalBezelNormal()` + matrice de
+     dithering ordonné Bayer 4×4 (±0.47 LSB, moyenne nulle) pour dissoudre la marche
+     `128 -> 129` tout en préservant `128` exact dans le couloir central et le portrait.
 
-3. Synchro instantanée Thème, Accordéon PFE, Filtres & Cartes Bleues `::after` :
-   - Bascule Clair/Sombre : tuile active reconstruite en priorité synchrone (< 10 ms)
-     sur les couleurs finales exactes (`lg-theme-snap`), zéro flash noir/blanc.
-   - Accordéon `#pfe-details` & filtres : invalidation ciblée dès `transitionend`
-     (avec fallback garanti) même si un scroll est déjà en cours.
-   - Support des overlays `::after` actifs sur `.project-box` + patch local GPU
-     `texSubImage2D` au survol Desktop / focus clavier.
-
-4. Couverture GPU 4 Tuiles jusqu'au dernier pixel du `<footer>` & Boucle VSync :
-   - Jusqu'à 4 tuiles VRAM (`uTile0..uTile3`) avec échelle adaptative (0 clamping
-     même avec `MAX_TEXTURE_SIZE = 4096` et PFE ouvert) et élagage de sous-arbres.
-   - Boucle `requestAnimationFrame` VSync dédiée pendant geste tactile + inertie,
-     avec arrêt complet après 180 ms d'immobilité (`0 %` CPU au repos, `0` BRect
-     dans la hot-loop, `< 0.25 ms` par frame).
+3. Conservation intégrale V33 :
+   - Blindage absolu `.profile-img` (0 trait blanc, 0 anneau, 0 déformation).
+   - Synchro instantanée Thème Clair/Sombre (`lg-theme-snap`), Accordéon PFE,
+     Filtres & Cartes Bleues `.project-box::after` + Couverture 4 tuiles & VSync.
 ================================================================================
 */
 (() => {
   'use strict';
 
   const OPTICS = {
-    // Pipeline A : BLINK_SVG (Chrome, Brave, Opera, Edge Desktop préservé + mobile raffiné)
+    // Pipeline A : BLINK_SVG (Chrome, Brave, Opera, Edge — C3 + dithering Bayer 4x4)
     svg: {
-      bezelDesktopPx: 18,
-      bezelMobilePx: 8.5,
+      bezelDesktopPx: 20.5,
+      bezelMobilePx: 12.5,
       scaleDesktopG: 45.0,         // Desktop intact : R=31.5, G=45.0, B=58.5
-      scaleMobileG: 16.0,          // Mobile raffiné : R=12.8, G=16.0, B=19.2
+      scaleMobileG: 19.5,          // Mobile doux C3 : R=15.2, G=19.5, B=23.8
       dispersionDesktop: 0.30,
-      dispersionMobile: 0.20,
+      dispersionMobile: 0.22,
       ampX: 0.94,
       ampY: 0.88,
       btnScaleDesktopG: 35.1,      // Desktop intact : R=24.6, G=35.1, B=45.6
@@ -57,13 +47,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     },
     // Pipeline B : WEBGL_GPU (Safari macOS, Safari iOS / WKWebView)
     webgl: {
-      bezelDesktopPx: 15.5,        // Biseau élégant sur barre 68px (~33px de cœur cristallin)
-      bezelMobilePx: 8.0,          // Biseau fin sur barre 52px (~32px / 62-68% de cœur cristallin)
-      rimFeatherPx: 2.0,           // Raccord 0-déplacement entre cœur DOM natif et biseau Snell
-      refractionDesktopPx: 21.0,   // Réfraction élégante jamais caricaturale
-      refractionMobilePx: 8.0,     // Réfraction subtile, luxueuse et lisible sur mobile
+      bezelDesktopPx: 20.5,        // Biseau C3 progressif sur barre 68px (transition invisible)
+      bezelMobilePx: 12.5,         // Biseau C3 légèrement élargi sur barre 52px (queue sub-pixel invisible)
+      rimFeatherPx: 2.5,           // Extension externe du feathering refractAlpha C2
+      refractionDesktopPx: 22.0,   // Réfraction élégante strictement monotone (dy_s/dy > 0.32)
+      refractionMobilePx: 10.5,    // Réfraction douce, organique et lisible (dy_s/dy > 0.48)
       dispersionDesktop: 0.32,     // Prisme délicat Desktop
-      dispersionMobile: 0.20,      // Dispersion chromatique subtile Mobile (zéro arc-en-ciel baveux)
+      dispersionMobile: 0.22,      // Dispersion chromatique subtile Mobile
       tileSpanDesktopCss: 3600,
       tileSpanMobileCss: 3800,
       tileOverlapCss: 88,          // Recouvrement inter-tuiles sans couture
@@ -242,15 +232,29 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     return outDist + inDist - r;
   }
 
+  const BAYER_4X4 = [
+     0,  8,  2, 10,
+    12,  4, 14,  6,
+     3, 11,  1,  9,
+    15,  7, 13,  5
+  ];
+
+  // Micro-dithering ordonné Bayer 4x4 centré (moyenne exactement nulle, amplitude ±0.47 LSB)
+  function bayerDither(x, y) {
+    return (BAYER_4X4[((y & 3) << 2) | (x & 3)] + 0.5) / 16 - 0.5;
+  }
+
   function evalBezelNormal(x, y, cx, cy, halfW, halfH, cornerRadius, bezelPx, dirSign, ampX, ampY) {
     const r = Math.max(2, Math.min(cornerRadius, halfW - 1, halfH - 1));
-    const bezel = Math.min(bezelPx, r * 0.86);
+    const bezel = Math.min(bezelPx, r * 0.88);
     const dist = sdRoundedBoxCentered(x, y, cx, cy, halfW, halfH, r);
     if (dist > 0.5) return null;
     const inwardDist = -dist;
     if (inwardDist >= bezel) return { nx: 0, ny: 0 };
 
-    const curve = smootherstep(0, 1, 1 - inwardDist / bezel);
+    // Profil C3 asymptotique (dérivées 1..5 nulles à inwardDist == bezel -> 0 bande de Mach)
+    const q = smootherstep(0, 1, 1 - inwardDist / bezel);
+    const curve = q * q * (0.75 + 0.25 * q);
     const dx = sdRoundedBoxCentered(x + 1, y, cx, cy, halfW, halfH, r) -
                sdRoundedBoxCentered(x - 1, y, cx, cy, halfW, halfH, r);
     const dy = sdRoundedBoxCentered(x, y + 1, cx, cy, halfW, halfH, r) -
@@ -492,13 +496,32 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
     }
 
-    // Continuité C2 douce au raccord biseau <-> couloir central cristallin
-    float lensSlope(float inwardDist, float bezel) {
+    float smootherstep(float e0, float e1, float x) {
+      float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+      return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    }
+
+    // Matrice Bayer 4x4 équilibrée par paires de lignes @2x (moyenne 0.0000 sur chaque pixel CSS, 100% GLSL ES 1.00)
+    float bayer4x4(vec2 fragCoord) {
+      vec2 p = mod(floor(fragCoord), 4.0);
+      // Permute y=1 <-> y=3 pour obtenir une somme de 60 (moyenne exacte 7.5) sur les paires {0,1} et {2,3}
+      float py = p.y;
+      if (abs(py - 1.0) < 0.5) py = 3.0;
+      else if (abs(py - 3.0) < 0.5) py = 1.0;
+      vec2 pb = vec2(p.x, py);
+      vec2 lo = mod(pb, 2.0);
+      vec2 hi = floor(pb * 0.5);
+      float bLo = 2.0 * abs(lo.x - lo.y) + lo.y;
+      float bHi = 2.0 * abs(hi.x - hi.y) + hi.y;
+      return (4.0 * bLo + bHi + 0.5) / 16.0 - 0.5;
+    }
+
+    // Courbe ménisque strictement C3-asymptotique à w -> 0 (dérivées 1re à 5e nulles -> 0 bande de Mach)
+    float lensSlopeSeamless(float inwardDist, float bezel) {
       if (inwardDist >= bezel) return 0.0;
       float w = clamp(1.0 - inwardDist / bezel, 0.0, 1.0);
-      float s3 = w * w * (3.0 - 2.0 * w);
-      float s5 = w * w * w * (w * (w * 6.0 - 15.0) + 10.0);
-      return mix(s5, pow(s3, 0.86), 0.42);
+      float q = smootherstep(0.0, 1.0, w);
+      return mix(q * q, q * q * q, 0.25);
     }
 
     float capsuleDomeHeight(float inwardDist, float bezel) {
@@ -508,20 +531,24 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       return pow(max(0.0, 1.0 - pow(w, 2.2)), 0.58);
     }
 
-    vec2 evalBezelNormal(vec2 px, vec2 center, vec2 halfSize, float radius, float bezel) {
+    vec2 evalBezelGrad(vec2 px, vec2 center, vec2 halfSize, float radius) {
       float r = max(2.0, min(radius, min(halfSize.x, halfSize.y) - 1.0));
-      float b = min(bezel, r * 0.86);
       vec2 p = px - center;
-      float d = sdRoundedBox(p, halfSize, r);
-      if (d > 0.5) return vec2(0.0);
-      float slope = lensSlope(-d, b);
-      if (slope <= 0.0001) return vec2(0.0);
-
       vec2 eps = vec2(1.0, 0.0);
       float dx = sdRoundedBox(p + eps.xy, halfSize, r) - sdRoundedBox(p - eps.xy, halfSize, r);
       float dy = sdRoundedBox(p + eps.yx, halfSize, r) - sdRoundedBox(p - eps.yx, halfSize, r);
-      vec2 grad = normalize(vec2(dx, dy) + vec2(1e-5));
-      return grad * slope;
+      return normalize(vec2(dx, dy) + vec2(1e-5));
+    }
+
+    vec2 evalBezelNormal(vec2 px, vec2 center, vec2 halfSize, float radius, float bezel) {
+      float r = max(2.0, min(radius, min(halfSize.x, halfSize.y) - 1.0));
+      float b = min(bezel, r * 0.88);
+      vec2 p = px - center;
+      float d = sdRoundedBox(p, halfSize, r);
+      if (d > 0.5) return vec2(0.0);
+      float slope = lensSlopeSeamless(-d, b);
+      if (slope <= 0.00001) return vec2(0.0);
+      return evalBezelGrad(px, center, halfSize, r) * slope;
     }
 
     vec2 snellOffset(vec3 N, float ior, float localHeightPx) {
@@ -569,15 +596,17 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
 
       float capsuleAlpha = 1.0 - smoothstep(-0.5, 0.5, dist);
       float capR = max(2.0, min(radius, min(halfSize.x, halfSize.y) - 1.0));
-      float capBezel = min(uBezelPx, capR * 0.86);
-      float inwardDist = -dist;
+      float capBezel = min(uBezelPx, capR * 0.88);
+      float inwardDist = max(0.0, -dist);
       float domeZ = capsuleDomeHeight(inwardDist, capBezel);
 
-      // 1. Biseau périphérique principal (non masqué pour un spéculaire Fresnel 100% continu)
-      vec2 rimN2d = evalBezelNormal(cssPx, halfSize, halfSize, radius, capBezel) * vec2(0.92, 0.88);
+      // 1. Biseau périphérique C3 (sans bande de Mach) + feathering refractAlpha large sur la queue sub-pixel
+      vec2 rimDir = evalBezelGrad(cssPx, halfSize, halfSize, capR);
+      float rimSlope = lensSlopeSeamless(inwardDist, capBezel);
+      vec2 rimN2d = rimDir * rimSlope * vec2(0.92, 0.88);
       float outerMag = clamp(length(rimN2d) * 1.15, 0.0, 1.0);
-      // Raccord 0-déplacement entre couloir central DOM natif (refractAlpha = 0) et biseau Snell (refractAlpha = 1)
-      float refractAlpha = smoothstep(capBezel + uRimFeatherPx, capBezel + 0.25, inwardDist);
+      // Feathering C2 large (7.75px mobile / 11.1px desktop) sur la zone où le déplacement est déjà sub-pixel -> 0 couture
+      float refractAlpha = smootherstep(capBezel + uRimFeatherPx, capBezel * 0.58, inwardDist);
       vec2 n2d = rimN2d;
 
       // 2. Micro-lentilles internes (court-circuitées si uSubCount == 0)
@@ -593,7 +622,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
               float subB = min(sp.x, subR * 0.84);
               vec2 subN = evalBezelNormal(cssPx, sr.xy, sr.zw, subR, subB);
               n2d += subN * (sp.y * 0.34) * (1.0 - outerMag * 0.80);
-              float subRimA = smoothstep(subB + 1.6, subB + 0.15, -subDist) * smoothstep(0.5, -0.5, subDist);
+              float subRimA = smootherstep(subB + 2.2, subB * 0.45, -subDist) * smoothstep(0.5, -0.5, subDist);
               refractAlpha = max(refractAlpha, subRimA);
             }
           }
@@ -603,7 +632,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
 
       // 3. Blindage absolu du portrait .profile-img :
       //    - Zéro réfraction (n2d = 0, refractAlpha = 0) sur tout le portrait + bordure 3px
-      //    - Spéculaire rimN2d conservé intact -> zéro creux arqué ni trait blanc
+      //    - Spéculaire d'arête fine conservé continu -> zéro creux arqué ni trait blanc
       //    - Transition refractAlpha effectuée uniquement sur zone n2d = 0 hors portrait
       float maxPhotoRay = 9999.0;
       if (uPhotoCircle.w > 0.5) {
@@ -614,17 +643,19 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
         float slopeEndR = alphaEndR + 22.0;
 
         float photoAlphaMask = smoothstep(safeR, alphaEndR, dPhoto);
-        float t = clamp((dPhoto - alphaEndR) / max(1.0, slopeEndR - alphaEndR), 0.0, 1.0);
-        float photoSlopeMask = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        float photoSlopeMask = smootherstep(alphaEndR, slopeEndR, dPhoto);
 
         n2d *= photoSlopeMask;
         refractAlpha *= photoAlphaMask;
         maxPhotoRay = max(0.0, dPhoto - (safeR + 1.0));
       }
 
+      // Enveloppe exponentielle d'arête de verre (découplée du biseau : 2–4px externes, déjà < 0.0003 bien avant bezel)
+      float rimDecay = mix(2.1, 2.8, step(15.0, capBezel));
+      float edgeHairline = exp(-inwardDist / rimDecay) * smootherstep(capBezel * 0.72, 0.0, inwardDist);
+
       // Fast-path couloir central cristallin (0 texture fetch -> 3x plus léger GPU sur iOS)
-      float rimMag = length(rimN2d);
-      if (refractAlpha <= 0.001 && rimMag <= 0.001) {
+      if (refractAlpha <= 0.001 && edgeHairline <= 0.001) {
         gl_FragColor = vec4(0.0);
         return;
       }
@@ -663,32 +694,50 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
           cC.b * 0.35 + cB.b * 0.65
         );
 
-        // Micro-saturation prismatique progressive (0 teinte de fond : .lg-mirror-tint unifie 100% la teinte)
-        float edgeEnergy = clamp(length(n2d) * 1.25, 0.0, 1.0);
+        // Micro-saturation prismatique ultra-douce (pow 2.6 -> strictement nulle loin de l'arête externe, 0 bandeau coloré)
+        float edgeEnergy = clamp(length(n2d) * 1.15, 0.0, 1.0);
+        float satBoost = pow(edgeEnergy, 2.6) * mix(0.08, 0.12, uDarkMode);
         float luma = dot(refracted, vec3(0.299, 0.587, 0.114));
-        refracted = mix(vec3(luma), refracted, 1.0 + edgeEnergy * mix(0.16, 0.24, uDarkMode));
+        refracted = mix(vec3(luma), refracted, 1.0 + satBoost);
       }
 
-      // 5. Spéculaire de Fresnel continu (calculé sur rimN2d non masqué -> zéro arc blanc sur portrait)
+      // 5. Spéculaire d'arête fine découplé (collé aux 2–4px externes -> arête de verre polie, zéro ruban interne)
       float rimNz = sqrt(max(0.06, 1.0 - dot(rimN2d, rimN2d)));
-      float fresnel = pow(1.0 - rimNz, 3.2);
-      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.12 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
-      float topSpec = smoothstep(0.0, 1.0, -rimN2d.y) * 0.26 * touchWave;
-      float botSpec = smoothstep(0.0, 1.0,  rimN2d.y) * 0.14;
-      float mouseSpot = uHasFinePointer * exp(-length(cssPx - uMouseLocal) / 260.0) * clamp(rimMag * 1.25, 0.0, 1.0);
+      float fresnel = pow(1.0 - rimNz, 3.6) * edgeHairline;
+      float upBias = clamp(-rimDir.y, 0.0, 1.0);
+      float dnBias = clamp( rimDir.y, 0.0, 1.0);
+      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.08 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
+      float topSpec = upBias * edgeHairline * 0.16 * touchWave;
+      float botSpec = dnBias * edgeHairline * 0.08;
+      float mouseSpot = uHasFinePointer * exp(-length(cssPx - uMouseLocal) / 240.0) * edgeHairline;
 
       vec3 specColor = mix(vec3(1.0), vec3(0.76, 0.84, 1.0), uDarkMode);
       vec3 botColor  = mix(vec3(0.23, 0.30, 0.84), vec3(0.38, 0.46, 1.0), uDarkMode);
 
-      vec3 specRGB = specColor * (fresnel * mix(0.22, 0.19, uDarkMode) + topSpec * mix(0.28, 0.16, uDarkMode) + mouseSpot * 0.24)
-                   + botColor  * (botSpec * mix(0.14, 0.22, uDarkMode));
-      specRGB = clamp(specRGB, 0.0, 0.72);
+      vec3 specRGB = specColor * (fresnel * mix(0.18, 0.16, uDarkMode) + topSpec * mix(0.24, 0.15, uDarkMode) + mouseSpot * 0.18)
+                   + botColor  * (botSpec * mix(0.12, 0.18, uDarkMode));
+      specRGB = clamp(specRGB, 0.0, 0.65);
       float specA = max(specRGB.r, max(specRGB.g, specRGB.b));
 
-      // Composition prémultipliée SRC_OVER native Metal (0 <= rgb <= alpha <= 1 garanti)
+      // Composition prémultipliée SRC_OVER native Metal avec verrouillage de phase 8-bit + Bayer 4x4
+      // (supprime totalement les ondulations de quantification alpha ±1.5/255 dans le feathering !)
       vec3 outRGB = specRGB + (refracted * refractAlpha) * (1.0 - specA);
       float outA  = specA + refractAlpha * (1.0 - specA);
-      gl_FragColor = vec4(outRGB * capsuleAlpha, outA * capsuleAlpha);
+      float finalA = outA * capsuleAlpha;
+      if (finalA <= 0.0005) {
+        gl_FragColor = vec4(0.0);
+        return;
+      }
+      if (finalA >= 0.9995) {
+        gl_FragColor = vec4(clamp(outRGB, 0.0, 1.0), 1.0);
+        return;
+      }
+      float ditherA = bayer4x4(gl_FragCoord.xy);
+      float ditherC = bayer4x4(gl_FragCoord.xy + vec2(2.0, 0.0));
+      float qA = clamp(floor(finalA * 255.0 + 0.5 + ditherA) / 255.0, 0.0, 1.0);
+      vec3 unpremul = clamp(outRGB / max(0.0005, outA), 0.0, 1.0);
+      vec3 finalRGB = clamp(floor(unpremul * qA * 255.0 + 0.5 + ditherC) / 255.0, 0.0, qA);
+      gl_FragColor = vec4(finalRGB, qA);
     }
   `;
 
@@ -834,17 +883,48 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     const sy = window.scrollY;
     const sx = window.scrollX;
 
-    // 1. Fond principal exact du thème cible (jamais une couleur CSS transitoire!)
-    ctx.fillStyle = isDark ? '#0b0e14' : '#f8fafc';
-    ctx.fillRect(0, 0, exactCssW, exactCssH);
+    // 1. Fond principal exact + évaluation analytique exacte des 3 radial-gradients de .ambient-bg
+    //    à hauteur fixe de la navbar (0 saut de teinte/luminance entre tuile GPU et DOM natif !)
+    const baseRGB = isDark ? [11, 14, 20] : [248, 250, 252];
+    const vwAmb = Math.max(320, state.docWidth);
+    const vhAmb = Math.max(480, state.vh);
+    const navMidVpY = state.navTop + state.navHeight * 0.5;
+    const ambLayers = isDark
+      ? [
+          { cx: 0.75 * vwAmb, cy: 0.85 * vhAmb, stop: 0.50, rgb: [97, 114, 255], a: 0.10 },
+          { cx: 0.10 * vwAmb, cy: 0.45 * vhAmb, stop: 0.45, rgb: [79, 140, 255], a: 0.08 },
+          { cx: 0.85 * vwAmb, cy: 0.12 * vhAmb, stop: 0.50, rgb: [97, 114, 255], a: 0.12 }
+        ]
+      : [
+          { cx: 0.80 * vwAmb, cy: 0.88 * vhAmb, stop: 0.45, rgb: [59, 75, 195], a: 0.09 },
+          { cx: 0.10 * vwAmb, cy: 0.48 * vhAmb, stop: 0.42, rgb: [79, 140, 255], a: 0.07 },
+          { cx: 0.85 * vwAmb, cy: 0.12 * vhAmb, stop: 0.45, rgb: [59, 75, 195], a: 0.11 }
+        ];
+    for (let li = 0; li < ambLayers.length; li++) {
+      const L = ambLayers[li];
+      L.radius = Math.hypot(Math.max(L.cx, vwAmb - L.cx), Math.max(L.cy, vhAmb - L.cy)) * L.stop;
+    }
 
-    // Halo ambiant fidèle à .ambient-bg à hauteur de la navbar fixe (85% 12%)
     const ambGrad = ctx.createLinearGradient(0, 0, exactCssW, 0);
-    const ambCol = isDark ? '97, 114, 255' : '59, 75, 195';
-    ambGrad.addColorStop(0.0, `rgba(${ambCol}, ${isDark ? 0.015 : 0.01})`);
-    ambGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
-    ambGrad.addColorStop(0.85, `rgba(${ambCol}, ${isDark ? 0.095 : 0.075})`);
-    ambGrad.addColorStop(1.0, `rgba(${ambCol}, ${isDark ? 0.06 : 0.045})`);
+    const ambSteps = 16;
+    for (let s = 0; s <= ambSteps; s++) {
+      const t = s / ambSteps;
+      const px = t * exactCssW;
+      let r = baseRGB[0];
+      let g = baseRGB[1];
+      let b = baseRGB[2];
+      for (let li = 0; li < ambLayers.length; li++) {
+        const L = ambLayers[li];
+        const dist = Math.hypot(px - L.cx, navMidVpY - L.cy);
+        if (dist < L.radius) {
+          const alpha = L.a * (1 - dist / L.radius);
+          r = r * (1 - alpha) + L.rgb[0] * alpha;
+          g = g * (1 - alpha) + L.rgb[1] * alpha;
+          b = b * (1 - alpha) + L.rgb[2] * alpha;
+        }
+      }
+      ambGrad.addColorStop(t, `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`);
+    }
     ctx.fillStyle = ambGrad;
     ctx.fillRect(0, 0, exactCssW, exactCssH);
 
@@ -1694,7 +1774,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     if (glStaticUniformsDirty) {
       glStaticUniformsDirty = false;
       const bezelPx = state.isCompact
-        ? Math.min(9.0, Math.max(7.0, OPTICS.webgl.bezelMobilePx))
+        ? Math.min(14.5, Math.max(10.5, OPTICS.webgl.bezelMobilePx))
         : OPTICS.webgl.bezelDesktopPx;
       const refractionPx = state.isCompact
         ? OPTICS.webgl.refractionMobilePx
@@ -2030,21 +2110,24 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     const h = state.navHeight;
     const data = navImgData.data;
     const normals = state.composedNavNormals;
-    const len = w * h;
 
-    for (let i = 0; i < len; i++) {
-      const pIdx = i * 4;
-      const vIdx = i * 2;
-      const nx = normals[vIdx];
-      const ny = normals[vIdx + 1];
-      if (nx === 0 && ny === 0) {
-        data[pIdx] = 128; data[pIdx + 1] = 128; data[pIdx + 2] = 255; data[pIdx + 3] = 255;
-      } else {
-        const nz = Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny));
-        data[pIdx]     = Math.max(0, Math.min(255, Math.round(128 + nx * 127)));
-        data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(128 + ny * 127)));
-        data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(128 + nz * 127)));
-        data[pIdx + 3] = 255;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const pIdx = i * 4;
+        const vIdx = i * 2;
+        const nx = normals[vIdx];
+        const ny = normals[vIdx + 1];
+        if (nx === 0 && ny === 0) {
+          data[pIdx] = 128; data[pIdx + 1] = 128; data[pIdx + 2] = 255; data[pIdx + 3] = 255;
+        } else {
+          const d = bayerDither(x, y);
+          const nz = Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny));
+          data[pIdx]     = Math.max(0, Math.min(255, Math.round(128 + nx * 127 + d)));
+          data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(128 + ny * 127 + d)));
+          data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(128 + nz * 127)));
+          data[pIdx + 3] = 255;
+        }
       }
     }
     navCtx.putImageData(navImgData, 0, 0);
@@ -2269,9 +2352,15 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
           }
         }
 
+        if (nx === 0 && ny === 0) {
+          data[pIdx] = 128; data[pIdx + 1] = 128; data[pIdx + 2] = 255; data[pIdx + 3] = 255;
+          continue;
+        }
+
+        const d = bayerDither(x, y);
         const nz = Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny));
-        data[pIdx]     = Math.max(0, Math.min(255, Math.round(128 + nx * 127)));
-        data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(128 + ny * 127)));
+        data[pIdx]     = Math.max(0, Math.min(255, Math.round(128 + nx * 127 + d)));
+        data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(128 + ny * 127 + d)));
         data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(128 + nz * 127)));
         data[pIdx + 3] = 255;
       }
@@ -2332,9 +2421,10 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
           d[idx] = 128; d[idx + 1] = 128; d[idx + 2] = 255; d[idx + 3] = 255;
           continue;
         }
+        const dt = bayerDither(x, y);
         const nz = Math.sqrt(Math.max(0.04, 1 - v.nx * v.nx - v.ny * v.ny));
-        d[idx]     = Math.max(0, Math.min(255, Math.round(128 + v.nx * 127)));
-        d[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + v.ny * 127)));
+        d[idx]     = Math.max(0, Math.min(255, Math.round(128 + v.nx * 127 + dt)));
+        d[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + v.ny * 127 + dt)));
         d[idx + 2] = Math.max(0, Math.min(255, Math.round(128 + nz * 127)));
         d[idx + 3] = 255;
       }
@@ -2784,7 +2874,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     if (!debugEnabled) return;
     const hud = document.createElement('aside');
     hud.className = 'lg-debug-hud';
-    hud.setAttribute('aria-label', 'Liquid Glass V33 Diagnostic HUD');
+    hud.setAttribute('aria-label', 'Liquid Glass V34 Diagnostic HUD');
     document.body.appendChild(hud);
 
     let frames = 0;
@@ -2799,14 +2889,14 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
         const curScroll = Math.round(window.scrollY);
         const base = window.location.pathname;
         hud.innerHTML =
-          `<strong>LIQUID GLASS V33</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
+          `<strong>LIQUID GLASS V34</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
           `(family: <code>${engineInfo.family}</code>)<br>` +
           `nav: <code>${state.navWidth}x${state.navHeight}</code> &bull; ` +
           `vp: <code>${window.innerWidth}x${window.innerHeight} @${state.dpr.toFixed(1)}x</code> &bull; ` +
           `status: <code>${state.statusText}</code> &bull; <code>${state.fps} FPS</code><br>` +
           `<span class="lg-debug-links">Switch: ` +
           ['auto', 'svg', 'webgl', 'mirror']
-            .map(m => `<a href="${base}?v=33&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
+            .map(m => `<a href="${base}?v=34&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
             .join(' &middot; ') +
           `</span>`;
       }
@@ -2826,7 +2916,8 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     const lastTile = glTiles.length ? glTiles[glTiles.length - 1] : null;
 
     return {
-      version: 33,
+      version: 34,
+      curveProfile: 'C3_SEAMLESS',
       pipeline: state.pipeline,
       engineLabel: state.engineLabel,
       engineFamily: engineInfo.family,
