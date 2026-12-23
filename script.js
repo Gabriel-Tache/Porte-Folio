@@ -262,7 +262,12 @@ if (window.ScrollReveal && !prefersReducedMotion) {
     distance: '26px',
     duration: 900,
     reset: false,
-    viewFactor: 0.12
+    viewFactor: 0.12,
+    afterReveal() {
+      if (typeof window.notifyLiquidGlassReveal === 'function') {
+        window.notifyLiquidGlassReveal();
+      }
+    }
   });
 
   sr.reveal('.badge-status', { origin: 'top' });
