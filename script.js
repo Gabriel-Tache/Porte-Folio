@@ -29,10 +29,19 @@ document.addEventListener('DOMContentLoaded', () => {
   toggleSwitches.forEach(toggle => {
     toggle.addEventListener('click', (e) => {
       e.preventDefault();
+      document.documentElement.classList.add('lg-theme-snap');
       document.body.classList.toggle('dark');
       const isDark = document.body.classList.contains('dark');
       localStorage.setItem('portfolio-theme', isDark ? 'dark' : 'light');
       updateThemeIcons(isDark);
+      if (typeof window.notifyLiquidGlassThemeChange === 'function') {
+        window.notifyLiquidGlassThemeChange(isDark);
+      }
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.documentElement.classList.remove('lg-theme-snap');
+        });
+      });
     });
   });
 
@@ -92,6 +101,13 @@ document.addEventListener('DOMContentLoaded', () => {
           box.classList.add('is-hidden');
         }
       });
+
+      if (typeof window.__refreshScrollSectionMetrics === 'function') {
+        requestAnimationFrame(window.__refreshScrollSectionMetrics);
+      }
+      if (typeof window.notifyLiquidGlassLayoutChange === 'function') {
+        window.notifyLiquidGlassLayoutChange(document.getElementById('projects'), false);
+      }
     });
   });
 });
@@ -158,6 +174,13 @@ function togglePFE() {
     if (btnText) btnText.textContent = "Afficher mes responsabilités détaillées";
     if (btnIcon) btnIcon.className = "uil uil-angle-down";
   }
+
+  if (typeof window.notifyLiquidGlassLayoutChange === 'function') {
+    window.notifyLiquidGlassLayoutChange(pfeDetails, true);
+  }
+  if (typeof window.__refreshScrollSectionMetrics === 'function') {
+    setTimeout(window.__refreshScrollSectionMetrics, 380);
+  }
 }
 
 // --- COPIE RAPIDE DE L'EMAIL AVEC NOTIFICATION TOAST ---
@@ -189,55 +212,101 @@ function copyEmail() {
   }
 }
 
-// --- SCROLL : LIQUID GLASS NAV, PROGRESSION, RETOUR EN HAUT & LIEN ACTIF ---
-const sections = document.querySelectorAll('section[id]');
+// --- SCROLL : LIQUID GLASS NAV, PROGRESSION GPU, RETOUR EN HAUT & LIEN ACTIF (ZÉRO LAYOUT THRASH) ---
+const navHeaderEl = document.getElementById("header");
+const backToTopEl = document.getElementById("back-to-top");
+const progressBarEl = document.getElementById("scroll-progress");
+const sectionMetricsCache = Array.from(document.querySelectorAll('section[id]')).map(el => {
+  const id = el.getAttribute('id');
+  return {
+    el,
+    id,
+    top: 0,
+    bottom: 0,
+    links: Array.from(document.querySelectorAll(`a.nav-link[href*="${id}"]:not(.toggle-switch)`))
+  };
+});
 
-function handleScroll() {
+let cachedScrollSpan = 1;
+let lastNavScrolledState = null;
+let lastBackToTopState = null;
+let lastActiveSectionId = null;
+let scrollUiRafPending = false;
+
+function refreshScrollSectionMetrics() {
+  cachedScrollSpan = Math.max(1, document.documentElement.scrollHeight - document.documentElement.clientHeight);
+  for (let i = 0; i < sectionMetricsCache.length; i++) {
+    const item = sectionMetricsCache[i];
+    item.top = item.el.offsetTop - 140;
+    item.bottom = item.top + item.el.offsetHeight;
+  }
+}
+window.__refreshScrollSectionMetrics = refreshScrollSectionMetrics;
+
+function applyScrollUi() {
+  scrollUiRafPending = false;
   const scrollY = window.scrollY;
-  const navHeader = document.getElementById("header");
-  const backToTop = document.getElementById("back-to-top");
-  const progressBar = document.getElementById("scroll-progress");
 
-  // Adaptation subtile de la capsule Liquid Glass au scroll
-  if (navHeader) {
-    navHeader.classList.toggle("nav-scrolled", scrollY > 25);
+  const isNavScrolled = scrollY > 25;
+  if (navHeaderEl && isNavScrolled !== lastNavScrolledState) {
+    lastNavScrolledState = isNavScrolled;
+    navHeaderEl.classList.toggle("nav-scrolled", isNavScrolled);
   }
 
-  // Bouton Retour en haut
-  if (backToTop) {
-    backToTop.classList.toggle("is-visible", scrollY > 450);
+  const isBackVisible = scrollY > 450;
+  if (backToTopEl && isBackVisible !== lastBackToTopState) {
+    lastBackToTopState = isBackVisible;
+    backToTopEl.classList.toggle("is-visible", isBackVisible);
   }
 
-  // Barre de progression
-  if (progressBar) {
-    const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
-    const progress = docHeight > 0 ? (scrollY / docHeight) * 100 : 0;
-    progressBar.style.width = `${progress}%`;
+  if (progressBarEl) {
+    const progress = Math.max(0, Math.min(1, scrollY / cachedScrollSpan));
+    progressBarEl.style.transform = `scaleX(${progress.toFixed(4)})`;
   }
 
-  // Liens actifs dans la navigation (barre desktop & tiroir mobile)
-  sections.forEach(current => {
-    const sectionHeight = current.offsetHeight;
-    const sectionTop = current.offsetTop - 140;
-    const sectionId = current.getAttribute('id');
+  let matchedId = null;
+  for (let i = 0; i < sectionMetricsCache.length; i++) {
+    const item = sectionMetricsCache[i];
+    if (scrollY > item.top && scrollY <= item.bottom) {
+      matchedId = item.id;
+      break;
+    }
+  }
 
-    const links = document.querySelectorAll(`a.nav-link[href*="${sectionId}"]:not(.toggle-switch)`);
-    links.forEach(l => {
-      if (scrollY > sectionTop && scrollY <= sectionTop + sectionHeight) {
-        const wasActive = l.classList.contains('active');
-        l.classList.add('active-link');
-        l.classList.add('active');
-        if (!wasActive && l.parentElement && l.parentElement.id === 'navLinks' && window.updateNavbarActivePill) {
-          window.updateNavbarActivePill(l);
+  if (matchedId !== lastActiveSectionId) {
+    lastActiveSectionId = matchedId;
+    for (let i = 0; i < sectionMetricsCache.length; i++) {
+      const item = sectionMetricsCache[i];
+      const isMatch = item.id === matchedId;
+      for (let j = 0; j < item.links.length; j++) {
+        const l = item.links[j];
+        if (isMatch) {
+          const wasActive = l.classList.contains('active');
+          l.classList.add('active-link', 'active');
+          if (!wasActive && l.parentElement && l.parentElement.id === 'navLinks' && window.updateNavbarActivePill) {
+            window.updateNavbarActivePill(l);
+          }
+        } else {
+          l.classList.remove('active-link', 'active');
         }
-      } else {
-        l.classList.remove('active-link');
-        l.classList.remove('active');
       }
-    });
-  });
+    }
+  }
 }
 
+function handleScroll() {
+  if (!scrollUiRafPending) {
+    scrollUiRafPending = true;
+    requestAnimationFrame(applyScrollUi);
+  }
+}
+
+refreshScrollSectionMetrics();
+window.addEventListener('resize', refreshScrollSectionMetrics, { passive: true });
+window.addEventListener('load', () => {
+  refreshScrollSectionMetrics();
+  applyScrollUi();
+});
 window.addEventListener('scroll', handleScroll, { passive: true });
 
 // Support de position de scroll via paramètre d'URL (pour audits et tests visuels)
@@ -246,23 +315,27 @@ if (urlParams.has('scroll')) {
   const scrollTarget = parseInt(urlParams.get('scroll'), 10);
   if (!isNaN(scrollTarget)) {
     const applyUrlScroll = () => {
-      window.scrollTo(0, scrollTarget);
-      handleScroll();
+      refreshScrollSectionMetrics();
+      window.scrollTo({ top: scrollTarget, left: 0, behavior: 'instant' });
+      applyScrollUi();
     };
     applyUrlScroll();
     window.addEventListener('load', applyUrlScroll, { once: true });
   }
 }
 
-// --- ANIMATIONS D'APPARITION (SCROLLREVEAL) ---
+// --- ANIMATIONS D'APPARITION (SCROLLREVEAL — ZERO DÉCALAGE VERTICAL SUR MOBILE) ---
 const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isMobileOrCoarse = window.innerWidth <= 1020 ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+
 if (window.ScrollReveal && !prefersReducedMotion) {
   const sr = ScrollReveal({
     origin: 'bottom',
-    distance: '26px',
-    duration: 900,
+    distance: isMobileOrCoarse ? '0px' : '16px',
+    duration: isMobileOrCoarse ? 360 : 560,
     reset: false,
-    viewFactor: 0.12,
+    viewFactor: isMobileOrCoarse ? 0.04 : 0.12,
     afterReveal() {
       if (typeof window.notifyLiquidGlassReveal === 'function') {
         window.notifyLiquidGlassReveal();
@@ -270,23 +343,23 @@ if (window.ScrollReveal && !prefersReducedMotion) {
     }
   });
 
-  sr.reveal('.badge-status', { origin: 'top' });
-  sr.reveal('.featured-name', { delay: 80 });
-  sr.reveal('.featured-text-info', { delay: 140 });
-  sr.reveal('.featured-text-btn', { delay: 180 });
-  sr.reveal('.social_icons', { delay: 220 });
-  sr.reveal('.featured-image', { delay: 180, origin: 'right' });
-  sr.reveal('.stat-card', { interval: 80 });
+  sr.reveal('.badge-status', { origin: 'top', distance: isMobileOrCoarse ? '0px' : '12px' });
+  sr.reveal('.featured-name', { delay: isMobileOrCoarse ? 30 : 60 });
+  sr.reveal('.featured-text-info', { delay: isMobileOrCoarse ? 50 : 100 });
+  sr.reveal('.featured-text-btn', { delay: isMobileOrCoarse ? 70 : 130 });
+  sr.reveal('.social_icons', { delay: isMobileOrCoarse ? 90 : 160 });
+  sr.reveal('.featured-image', { delay: isMobileOrCoarse ? 40 : 120, origin: isMobileOrCoarse ? 'bottom' : 'right' });
+  sr.reveal('.stat-card', { interval: isMobileOrCoarse ? 35 : 65 });
   sr.reveal('.top-header', {});
-  sr.reveal('.info-card', { interval: 110 });
-  sr.reveal('.pfe-card', { delay: 80 });
-  sr.reveal('.skills-card', { interval: 90 });
-  sr.reveal('.project-filters', { delay: 60 });
-  sr.reveal('.project-box', { interval: 90 });
+  sr.reveal('.info-card', { interval: isMobileOrCoarse ? 40 : 85 });
+  sr.reveal('.pfe-card', { delay: isMobileOrCoarse ? 30 : 60 });
+  sr.reveal('.skills-card', { interval: isMobileOrCoarse ? 35 : 75 });
+  sr.reveal('.project-filters', { delay: isMobileOrCoarse ? 20 : 50 });
+  sr.reveal('.project-box', { interval: isMobileOrCoarse ? 35 : 70 });
   sr.reveal('.contact-card', {});
 }
 
-// --- MODAL PROJET (CLIC & ACCESSIBILITÉ CLAVIER) ---
+// --- MODAL PROJET (CLIC, TACTILE SANS STICKY-FOCUS & ACCESSIBILITÉ CLAVIER) ---
 (function() {
   const modal = document.getElementById('project-modal');
   if (!modal) return;
@@ -295,8 +368,10 @@ if (window.ScrollReveal && !prefersReducedMotion) {
   const bodyEl = document.getElementById('pmodal-body');
   const closeBtn = modal.querySelector('.pmodal__close');
   let lastFocusedElement = null;
+  let openedByKeyboard = false;
 
-  function openModal({ title, bodyNode }) {
+  function openModal({ title, bodyNode, viaKeyboard }) {
+    openedByKeyboard = !!viaKeyboard;
     lastFocusedElement = document.activeElement;
     titleEl.textContent = title || 'Détails du projet';
     bodyEl.innerHTML = '';
@@ -305,9 +380,8 @@ if (window.ScrollReveal && !prefersReducedMotion) {
     modal.classList.add('is-open');
     document.body.classList.add('modal-open');
     modal.setAttribute('aria-hidden', 'false');
-    closeBtn.focus();
-    if (window.rebuildLiquidGlassMaps) {
-      requestAnimationFrame(window.rebuildLiquidGlassMaps);
+    if (openedByKeyboard && closeBtn) {
+      closeBtn.focus({ preventScroll: true });
     }
   }
 
@@ -315,22 +389,27 @@ if (window.ScrollReveal && !prefersReducedMotion) {
     modal.classList.remove('is-open');
     document.body.classList.remove('modal-open');
     modal.setAttribute('aria-hidden', 'true');
-    if (lastFocusedElement) lastFocusedElement.focus();
+    if (openedByKeyboard && lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+      lastFocusedElement.focus({ preventScroll: true });
+    } else if (lastFocusedElement && typeof lastFocusedElement.blur === 'function') {
+      lastFocusedElement.blur();
+    }
+    openedByKeyboard = false;
   }
 
   document.querySelectorAll('.project-box').forEach(box => {
-    const triggerProjectModal = () => {
+    const triggerProjectModal = (viaKeyboard) => {
       const title = box.dataset.title || box.querySelector('h3')?.textContent || 'Projet';
       const tpl = box.querySelector('template.project-body');
       const bodyNode = tpl ? tpl.content.cloneNode(true) : document.createTextNode('');
-      openModal({ title, bodyNode });
+      openModal({ title, bodyNode, viaKeyboard });
     };
 
-    box.addEventListener('click', triggerProjectModal);
+    box.addEventListener('click', () => triggerProjectModal(false));
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        triggerProjectModal();
+        triggerProjectModal(true);
       }
     });
   });

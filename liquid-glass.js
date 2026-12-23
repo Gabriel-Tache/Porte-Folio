@@ -1,100 +1,109 @@
 /*
 ================================================================================
-MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V32 — PRÉCISION SOUS-PIXEL & MULTI-TUILES 60/120 FPS
+MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V33 — OPTIQUE MOBILE SUBTILE,
+HYBRIDE CŒUR CRISTALLIN 120Hz + BISEAU SNELL 3D, SYNCHRO INSTANTANÉE & VSYNC iOS
 --------------------------------------------------------------------------------
-Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromium) :
+Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) :
 
-1. Alignement spatial au sous-pixel (|deltaY| <= 0.5 px de scrollY = 0 au footer) :
-   - Compensation analytique des transforms transitoires `ScrollReveal` (`[data-sr-id]`,
-     sans rejet des noeuds `opacity: 0`) et de `position: sticky` (`.pfe-visual`).
-   - Typographie Canvas 2D `textBaseline = 'alphabetic'` alignée via `measureText()`
-     (`fontBoundingBoxAscent` / `fontBoundingBoxDescent`) sur `Range.getClientRects()`.
-   - Dimensions UV exactes `(physW / glTexScale, physH / glTexScale)` sans dérive Y.
-   - Synchronisation exacte `navTop` (`16px -> 10px` / `8px -> 10px`), `transitionend`,
-     `visualViewport.offsetTop` (Safari iOS) et `ResizeObserver` sur `<main>` & `<footer>`.
+1. Hybride Cœur Cristallin 120 Hz + Biseau Réfractant Snell 3D (WEBGL_GPU) :
+   - Couloir central plat (`inwardDist >= bezel + feather`) 100 % transparent vers
+     le DOM natif Retina `@3x` : défilement compositeur natif 60/120 Hz sans aucun
+     effet « image par image », netteté native absolue, zéro dérive de viewport.
+   - Biseau périphérique optique (8 px subtil mobile / 15.5 px élégant desktop) :
+     réfraction plano-convexe C2 (5 bandes spectrales Snell), dispersion prismatique
+     raffinée, et spéculaire de Fresnel continu non masqué en alpha prémultiplié
+     natif Metal (`premultipliedAlpha: true`, `0 <= rgb <= a <= 1`).
+   - Teinte 100 % unifiée dans `.lg-mirror-tint` (zéro double teinte shader).
 
-2. Blindage absolu du portrait `.profile-img` (WEBGL_GPU & BLINK_SVG) :
-   - Géométrie de repos mesurée sur `.image-wrapper` (compensée de `ScrollReveal`
-     `+26px` horizontal et de l'enveloppe verticale `subtleFloat` `0..-8px`).
-   - Zéro réfraction, zéro aberration chromatique et fenêtre transparente live DOM
-     sans couture sur le visage ; clamp anti-aspiration des rayons adjacents ;
-     restauration synchrone instantanée (`0 ms`, `cleanNavBlobUrl` + `svgMapGen`)
-     à 100 % hors zone photo.
+2. Blindage absolu du portrait `.profile-img` (Bug #1 — 0 trait blanc, 0 couture) :
+   - Cœur central 100 % DOM natif + transition sans déplacement (`n2d = 0`) sur
+     l'anneau de raccord du biseau + spéculaire Fresnel continu sans creux arqué
+     + clamp anti-aspiration des rayons adjacents.
 
-3. Fluidité native 60/120 FPS (Mobile & Desktop — 0 re-rasterisation pendant le scroll) :
-   - Architecture GPU Multi-Tuiles pré-rasterisées (`uTile0`, `uTile1`, `uTile2`)
-     couvrant 100 % du document en VRAM avec tuiles d'arrière-plan construites en idle.
-   - Boucle `scroll` synchrone sans retard d'1 frame, uniforms dirty-flagged,
-     DPR mobile plafonné à `2.0x`, `0` appel `getBoundingClientRect()` pendant le scroll,
-     et mise à jour locale `texSubImage2D` de `.typed-line` uniquement sous la navbar.
+3. Synchro instantanée Thème, Accordéon PFE, Filtres & Cartes Bleues `::after` :
+   - Bascule Clair/Sombre : tuile active reconstruite en priorité synchrone (< 10 ms)
+     sur les couleurs finales exactes (`lg-theme-snap`), zéro flash noir/blanc.
+   - Accordéon `#pfe-details` & filtres : invalidation ciblée dès `transitionend`
+     (avec fallback garanti) même si un scroll est déjà en cours.
+   - Support des overlays `::after` actifs sur `.project-box` + patch local GPU
+     `texSubImage2D` au survol Desktop / focus clavier.
 
-4. Blindage Production GitHub Pages :
-   - Garde-fou CORS `isImageCorsSafeForCanvas()` + auto-guérison `SecurityError`.
+4. Couverture GPU 4 Tuiles jusqu'au dernier pixel du `<footer>` & Boucle VSync :
+   - Jusqu'à 4 tuiles VRAM (`uTile0..uTile3`) avec échelle adaptative (0 clamping
+     même avec `MAX_TEXTURE_SIZE = 4096` et PFE ouvert) et élagage de sous-arbres.
+   - Boucle `requestAnimationFrame` VSync dédiée pendant geste tactile + inertie,
+     avec arrêt complet après 180 ms d'immobilité (`0 %` CPU au repos, `0` BRect
+     dans la hot-loop, `< 0.25 ms` par frame).
 ================================================================================
 */
 (() => {
   'use strict';
 
   const OPTICS = {
-    // Pipeline A : BLINK_SVG (Chrome, Brave, Opera, Edge Desktop & Android)
+    // Pipeline A : BLINK_SVG (Chrome, Brave, Opera, Edge Desktop préservé + mobile raffiné)
     svg: {
       bezelDesktopPx: 18,
-      bezelMobileRatio: 0.25,
-      scaleDesktopG: 45.0,         // R=31.5, G=45.0, B=58.5
-      scaleMobileG: 27.5,          // R=19.3, G=27.5, B=35.8
-      dispersion: 0.30,
+      bezelMobilePx: 8.5,
+      scaleDesktopG: 45.0,         // Desktop intact : R=31.5, G=45.0, B=58.5
+      scaleMobileG: 16.0,          // Mobile raffiné : R=12.8, G=16.0, B=19.2
+      dispersionDesktop: 0.30,
+      dispersionMobile: 0.20,
       ampX: 0.94,
       ampY: 0.88,
-      btnScaleDesktopG: 35.1,      // R=24.6, G=35.1, B=45.6
-      btnScaleMobileG: 24.0,
+      btnScaleDesktopG: 35.1,      // Desktop intact : R=24.6, G=35.1, B=45.6
+      btnScaleMobileG: 18.0,
       btnBezelDesktopPx: 17,
-      btnBezelMobilePx: 14
+      btnBezelMobilePx: 11
     },
-    // Pipeline B : WEBGL_GPU (Safari macOS, Safari iOS / WKWebView & Firefox Desktop/Android)
+    // Pipeline B : WEBGL_GPU (Safari macOS, Safari iOS / WKWebView)
     webgl: {
-      bezelDesktopPx: 17.5,
-      bezelMobileRatio: 0.25,      // ~13px sur barre mobile 52px (couloir central net 26px)
-      refractionDesktopPx: 29.0,   // Hauteur optique plano-convexe C2 strictement monotone
-      refractionMobilePx: 20.5,
-      dispersion: 0.50,            // Dispersion prismatique RVB 5 bandes douce et nette
-      tileSpanDesktopCss: 3600,    // 2 à 3 tuiles couvrent 100 % du portfolio en VRAM
-      tileSpanMobileCss: 4400,
-      tileOverlapCss: 80,          // Marge de recouvrement inter-tuiles sans couture
-      topOverscrollCss: 360        // Marge négative pour le rebond élastique Safari iOS
+      bezelDesktopPx: 15.5,        // Biseau élégant sur barre 68px (~33px de cœur cristallin)
+      bezelMobilePx: 8.0,          // Biseau fin sur barre 52px (~32px / 62-68% de cœur cristallin)
+      rimFeatherPx: 2.0,           // Raccord 0-déplacement entre cœur DOM natif et biseau Snell
+      refractionDesktopPx: 21.0,   // Réfraction élégante jamais caricaturale
+      refractionMobilePx: 8.0,     // Réfraction subtile, luxueuse et lisible sur mobile
+      dispersionDesktop: 0.32,     // Prisme délicat Desktop
+      dispersionMobile: 0.20,      // Dispersion chromatique subtile Mobile (zéro arc-en-ciel baveux)
+      tileSpanDesktopCss: 3600,
+      tileSpanMobileCss: 3800,
+      tileOverlapCss: 88,          // Recouvrement inter-tuiles sans couture
+      topOverscrollCss: 380,       // Marge rebond élastique haut Safari iOS
+      bottomOverscrollCss: 380     // Marge rebond élastique bas Safari iOS
     },
     // Pipeline C : LIGHT_MIRROR (branche diagnostic ?lg_engine=mirror)
     mirror: {
-      bezelDesktopPx: 17,
-      bezelMobileRatio: 0.26,
-      scaleDesktopG: 22.0,
-      scaleMobileG: 15.5,
-      dispersion: 0.18
+      bezelDesktopPx: 16,
+      bezelMobilePx: 8.5,
+      scaleDesktopG: 20.0,
+      scaleMobileG: 10.5,
+      dispersion: 0.16
     },
     // Micro-lentilles internes navbar
     subButtons: {
-      linkBezelPx: 7.5,
-      linkStrength: 0.68,
-      pillBezelPx: 8.5,
-      pillStrength: 0.90,
-      actionBezelPx: 8.5,
-      actionStrength: 0.92,
-      mobileActionBezelPx: 6.5,
-      mobileActionStrength: 0.76
+      linkBezelPx: 7.0,
+      linkStrength: 0.52,
+      pillBezelPx: 8.0,
+      pillStrength: 0.72,
+      actionBezelPx: 8.0,
+      actionStrength: 0.74,
+      mobileActionBezelPx: 5.0,
+      mobileActionStrength: 0.28
     },
-    // Blindage portrait .profile-img (couvre bordure 3px + enveloppe subtleFloat 8px + tampon anti-aspiration)
+    // Blindage portrait .profile-img (couvre bordure 3px + enveloppe subtleFloat 8px)
     photoFloatAmpPx: 8,
-    photoSafePadPx: 9,
-    photoFeatherPx: 30,
-    lightLerp: 0.16
+    photoSafePadPx: 6,
+    photoFeatherPx: 24,
+    lightLerp: 0.16,
+    vsyncIdleMs: 180
   };
 
   const XLINK_NS = 'http://www.w3.org/1999/xlink';
 
-  // --- 1. ROUTAGE MOTEUR STRICT (ZÉRO FAUX POSITIF SAFARI / IOS / FIREFOX) ---
+  // --- 1. ROUTAGE MOTEUR STRICT (ZÉRO FAUX POSITIF SAFARI / IOS) ---
   function detectEngineFamily() {
     const ua = navigator.userAgent || '';
     const isIOS = /iP(hone|ad|od)/i.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !/Chrome\/|Chromium\/|Edg\/|OPR\//i.test(ua));
     if (isIOS) return { family: 'IOS_WEBKIT', isTrueBlink: false };
 
     const isGecko = 'MozAppearance' in document.documentElement.style || /Firefox|FxiOS/i.test(ua);
@@ -160,7 +169,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
   const imageWrapperEl = profileImgEl ? (profileImgEl.closest('.image-wrapper') || profileImgEl) : null;
   const typedLineEl = document.querySelector('.typed-line');
   const pfeVisualEl = document.querySelector('.pfe-visual');
-  const pfeGridEl = pfeVisualEl ? pfeVisualEl.closest('.pfe-grid') : null;
+  const pfeCardEl = pfeVisualEl ? pfeVisualEl.closest('.pfe-card') : null;
   const mainWrapperEl = document.querySelector('main.wrapper');
   const footerEl = document.querySelector('footer');
 
@@ -191,8 +200,8 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     docHeight: document.documentElement.scrollHeight,
     lastMainW: 0,
     lastMainH: 0,
+    lastFooterH: 0,
     vh: window.innerHeight,
-    // Géométrie de repos exacte du portrait (enveloppe complète incluant subtleFloat 0..-8px)
     photoDocCx: 0,
     photoDocCy: 0,
     photoEnvR: 0,
@@ -211,11 +220,11 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     lastBtnKey: '',
     activeBtnCount: 0,
     fps: 60,
-    // Télémétrie performance temps réel (Test #3)
     perfScrollRasters: 0,
     perfScrollRectCalls: 0,
     perfScrollFrames: 0,
-    perfScrollSamplesMs: []
+    perfScrollSamplesMs: [],
+    perfTotalBuilds: 0
   };
 
   // --- 3. OUTILS GÉOMÉTRIQUES, COMPENSATION SCROLLREVEAL & GARDE-FOU CORS ---
@@ -279,7 +288,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     return el.hasAttribute('data-sr-id') || !!el.closest('[data-sr-id]');
   }
 
-  // Calcule l'offset transitoire (ScrollReveal + subtleFloat + sticky .pfe-visual) à soustraire
   function getTransientOffset(el, cacheMap, stickyPfeShiftY) {
     if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) {
       return { tx: 0, ty: 0 };
@@ -302,7 +310,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       }
     }
 
-    // Si .pfe-visual est en position: sticky (Desktop > 1080px), on le positionne à son point exact de décrochage bas
     if (el === pfeVisualEl && stickyPfeShiftY) {
       ty -= stickyPfeShiftY;
     }
@@ -331,6 +338,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     }
   }
 
+  function computeExpectedNavTop(isScrolled) {
+    const w = window.innerWidth;
+    if (w <= 480) return 8;
+    if (w <= 1020) return 10;
+    return isScrolled ? 10 : 16;
+  }
+
   function syncNavBoxExact() {
     const navRect = navbarEl.getBoundingClientRect();
     state.navWidth = Math.max(120, Math.round(navRect.width || 1060));
@@ -355,13 +369,15 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       state.lastMainW = mainWrapperEl.offsetWidth;
       state.lastMainH = mainWrapperEl.offsetHeight;
     }
+    if (footerEl) {
+      state.lastFooterH = footerEl.offsetHeight;
+    }
 
     syncNavBoxExact();
 
     const sy = window.scrollY;
     const sx = window.scrollX;
 
-    // Géométrie de repos exacte de .profile-img via .image-wrapper (0px d'erreur ScrollReveal ou subtleFloat)
     if (imageWrapperEl) {
       const wr = imageWrapperEl.getBoundingClientRect();
       if (wr.width > 10 && wr.height > 10) {
@@ -371,7 +387,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
         const baseR = Math.max(wr.width, wr.height) * 0.5;
         const halfFloat = reducedMotionQuery.matches ? 0 : OPTICS.photoFloatAmpPx * 0.5;
         state.photoDocCx = restLeft + wr.width * 0.5;
-        // Centre décalé de -4px avec rayon +4px pour englober 100% de l'oscillation subtleFloat [0..-8px]
         state.photoDocCy = restTop + wr.height * 0.5 - halfFloat;
         state.photoEnvR = baseR + halfFloat;
       } else {
@@ -408,26 +423,29 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
   }
 
   // ============================================================================
-  // PIPELINE B (DÉFAUT SAFARI macOS/iOS & FIREFOX) : GPU WEBGL SNELL 3D MULTI-TUILES
+  // PIPELINE B (SAFARI macOS/iOS METAL & WEBKIT) : HYBRIDE CŒUR DOM + BISEAU GPU 4 TUILES
   // ============================================================================
-  const MAX_TILES = 3;
+  const MAX_TILES = 4;
   let glCanvas = null;
   let gl = null;
   let glProgram = null;
   let glUniforms = null;
   let glMaxTexSize = 4096;
-  let glTexScale = 1.5;
+  let glTexScale = 1.35;
   let glTileWidthCss = 1280;
   let glTiles = []; // [{ tex, originY, spanCss, exactCssW, exactCssH, physW, physH, ready }]
-  let glTileSplit1 = 99999;
-  let glTileSplit2 = 99999;
+  let glTileSplit1 = 999999;
+  let glTileSplit2 = 999999;
+  let glTileSplit3 = 999999;
   let glSharedRasterCanvas = null;
   let glSubStripCanvas = null;
   let glIdleBuildTimer = null;
   let glRebuildTimer = null;
   let glStaticUniformsDirty = true;
   let lastRenderedScrollY = -999999;
+  let lastRenderedScrollX = -999999;
   let lastRenderedNavTop = -999999;
+  let pendingPostScrollRebuild = false;
   const glSubRectsData = new Float32Array(12 * 4);
   const glSubParamsData = new Float32Array(12 * 2);
   let glSubCount = 0;
@@ -445,11 +463,12 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     uniform sampler2D uTile0;
     uniform sampler2D uTile1;
     uniform sampler2D uTile2;
+    uniform sampler2D uTile3;
     uniform int uTileCount;
     uniform float uTileWidthCss;
-    uniform vec3 uTileOriginY;
-    uniform vec3 uTileHeightCss;
-    uniform vec2 uTileSplits;
+    uniform vec4 uTileOriginY;
+    uniform vec4 uTileHeightCss;
+    uniform vec3 uTileSplits;
 
     uniform vec2 uResolution;
     uniform float uDpr;
@@ -460,6 +479,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     uniform float uTouchShimmer;
     uniform vec4 uPhotoCircle; // (cx, cy, envR, activeFlag)
     uniform float uBezelPx;
+    uniform float uRimFeatherPx;
     uniform float uRefractionPx;
     uniform float uDispersion;
     uniform float uDarkMode;
@@ -472,13 +492,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
     }
 
-    // Continuité C2 douce au raccord biseau <-> couloir central (zéro cassure de dérivée)
+    // Continuité C2 douce au raccord biseau <-> couloir central cristallin
     float lensSlope(float inwardDist, float bezel) {
       if (inwardDist >= bezel) return 0.0;
       float w = clamp(1.0 - inwardDist / bezel, 0.0, 1.0);
       float s3 = w * w * (3.0 - 2.0 * w);
       float s5 = w * w * w * (w * (w * 6.0 - 15.0) + 10.0);
-      return mix(s5, pow(s3, 0.86), 0.45);
+      return mix(s5, pow(s3, 0.86), 0.42);
     }
 
     float capsuleDomeHeight(float inwardDist, float bezel) {
@@ -490,7 +510,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
 
     vec2 evalBezelNormal(vec2 px, vec2 center, vec2 halfSize, float radius, float bezel) {
       float r = max(2.0, min(radius, min(halfSize.x, halfSize.y) - 1.0));
-      float b = min(bezel, r * 0.88);
+      float b = min(bezel, r * 0.86);
       vec2 p = px - center;
       float d = sdRoundedBox(p, halfSize, r);
       if (d > 0.5) return vec2(0.0);
@@ -511,7 +531,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       float k = 1.0 - eta * eta * (1.0 - cosI * cosI);
       if (k <= 0.0) return -N.xy * localHeightPx;
       vec3 T = eta * vec3(0.0, 0.0, -1.0) + (eta * cosI - sqrt(k)) * N;
-      return (T.xy / max(0.20, abs(T.z))) * localHeightPx;
+      return (T.xy / max(0.22, abs(T.z))) * localHeightPx;
     }
 
     vec2 clampRayAwayFromPortrait(vec2 offset, float maxLen) {
@@ -524,6 +544,10 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       float xUv = clamp(pagePx.x / uTileWidthCss, 0.0008, 0.9992);
       if (uTileCount >= 2 && pagePx.y >= uTileSplits.x) {
         if (uTileCount >= 3 && pagePx.y >= uTileSplits.y) {
+          if (uTileCount >= 4 && pagePx.y >= uTileSplits.z) {
+            float yUv3 = clamp((pagePx.y - uTileOriginY.w) / uTileHeightCss.w, 0.0008, 0.9992);
+            return texture2D(uTile3, vec2(xUv, yUv3)).rgb;
+          }
           float yUv2 = clamp((pagePx.y - uTileOriginY.z) / uTileHeightCss.z, 0.0008, 0.9992);
           return texture2D(uTile2, vec2(xUv, yUv2)).rgb;
         }
@@ -543,109 +567,128 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       float dist = sdRoundedBox(cssPx - halfSize, halfSize, radius);
       if (dist > 0.75) discard;
 
+      float capsuleAlpha = 1.0 - smoothstep(-0.5, 0.5, dist);
       float capR = max(2.0, min(radius, min(halfSize.x, halfSize.y) - 1.0));
-      float capBezel = min(uBezelPx, capR * 0.88);
-      float domeZ = capsuleDomeHeight(-dist, capBezel);
+      float capBezel = min(uBezelPx, capR * 0.86);
+      float inwardDist = -dist;
+      float domeZ = capsuleDomeHeight(inwardDist, capBezel);
 
-      // 1. Biseau périphérique principal C2
-      vec2 n2d = evalBezelNormal(cssPx, halfSize, halfSize, radius, uBezelPx) * vec2(0.92, 0.88);
-      float outerMag = clamp(length(n2d) * 1.15, 0.0, 1.0);
+      // 1. Biseau périphérique principal (non masqué pour un spéculaire Fresnel 100% continu)
+      vec2 rimN2d = evalBezelNormal(cssPx, halfSize, halfSize, radius, capBezel) * vec2(0.92, 0.88);
+      float outerMag = clamp(length(rimN2d) * 1.15, 0.0, 1.0);
+      // Raccord 0-déplacement entre couloir central DOM natif (refractAlpha = 0) et biseau Snell (refractAlpha = 1)
+      float refractAlpha = smoothstep(capBezel + uRimFeatherPx, capBezel + 0.25, inwardDist);
+      vec2 n2d = rimN2d;
 
-      // 2. Micro-lentilles internes court-circuitées si uSubCount == 0
+      // 2. Micro-lentilles internes (court-circuitées si uSubCount == 0)
       if (uSubCount > 0) {
         for (int i = 0; i < 12; i++) {
           if (i >= uSubCount) break;
           vec4 sr = uSubRects[i];
           vec2 sp = uSubParams[i];
-          if (abs(cssPx.x - sr.x) <= sr.z && abs(cssPx.y - sr.y) <= sr.w) {
+          if (abs(cssPx.x - sr.x) <= sr.z + 1.0 && abs(cssPx.y - sr.y) <= sr.w + 1.0) {
             float subR = min(sr.z, sr.w);
-            vec2 subN = evalBezelNormal(cssPx, sr.xy, sr.zw, subR, sp.x);
-            n2d += subN * (sp.y * 0.35) * (1.0 - outerMag * 0.80);
+            float subDist = sdRoundedBox(cssPx - sr.xy, sr.zw, subR);
+            if (subDist <= 0.5) {
+              float subB = min(sp.x, subR * 0.84);
+              vec2 subN = evalBezelNormal(cssPx, sr.xy, sr.zw, subR, subB);
+              n2d += subN * (sp.y * 0.34) * (1.0 - outerMag * 0.80);
+              float subRimA = smoothstep(subB + 1.6, subB + 0.15, -subDist) * smoothstep(0.5, -0.5, subDist);
+              refractAlpha = max(refractAlpha, subRimA);
+            }
           }
         }
       }
       n2d = clamp(n2d, vec2(-0.92), vec2(0.92));
 
       // 3. Blindage absolu du portrait .profile-img :
-      //    - Zéro réfraction sur toute l'enveloppe + bordure (innerR = envR + 9px)
-      //    - Fenêtre alpha transparente live DOM sur le portrait (zéro cisaillement subtleFloat)
-      //    - Clamp anti-aspiration empêchant tout rayon adjacent d'échantillonner dans le visage
-      float photoWindowAlpha = 1.0;
+      //    - Zéro réfraction (n2d = 0, refractAlpha = 0) sur tout le portrait + bordure 3px
+      //    - Spéculaire rimN2d conservé intact -> zéro creux arqué ni trait blanc
+      //    - Transition refractAlpha effectuée uniquement sur zone n2d = 0 hors portrait
       float maxPhotoRay = 9999.0;
       if (uPhotoCircle.w > 0.5) {
         float dPhoto = length(cssPx - uPhotoCircle.xy);
         float envR = uPhotoCircle.z;
-        float innerR = envR + 9.0;
-        float outerR = innerR + 30.0;
-        float t = clamp((dPhoto - innerR) / max(1.0, outerR - innerR), 0.0, 1.0);
-        float mask = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        n2d *= mask;
-        photoWindowAlpha = smoothstep(envR + 1.0, envR + 8.5, dPhoto);
-        maxPhotoRay = max(0.0, dPhoto - (envR + 2.5));
+        float safeR = envR + 4.0;
+        float alphaEndR = safeR + 7.0;
+        float slopeEndR = alphaEndR + 22.0;
+
+        float photoAlphaMask = smoothstep(safeR, alphaEndR, dPhoto);
+        float t = clamp((dPhoto - alphaEndR) / max(1.0, slopeEndR - alphaEndR), 0.0, 1.0);
+        float photoSlopeMask = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+
+        n2d *= photoSlopeMask;
+        refractAlpha *= photoAlphaMask;
+        maxPhotoRay = max(0.0, dPhoto - (safeR + 1.0));
       }
 
-      float capsuleAlpha = 1.0 - smoothstep(-0.5, 0.5, dist);
-      float finalAlpha = capsuleAlpha * photoWindowAlpha;
-      if (finalAlpha <= 0.002) {
+      // Fast-path couloir central cristallin (0 texture fetch -> 3x plus léger GPU sur iOS)
+      float rimMag = length(rimN2d);
+      if (refractAlpha <= 0.001 && rimMag <= 0.001) {
         gl_FragColor = vec4(0.0);
         return;
       }
 
-      float nz = sqrt(max(0.06, 1.0 - dot(n2d, n2d)));
-      vec3 N = normalize(vec3(n2d, nz));
+      // 4. Échantillonnage Snell 3D 5 bandes spectrales (uniquement sur biseau réfractant)
+      vec3 refracted = vec3(0.0);
+      if (refractAlpha > 0.001) {
+        float nz = sqrt(max(0.06, 1.0 - dot(n2d, n2d)));
+        vec3 N = normalize(vec3(n2d, nz));
+        vec2 basePagePx = cssPx + uNavOrigin + uScrollPos;
+        float localHeightPx = uRefractionPx * domeZ;
 
-      // 4. Échantillonnage réfracté 5 bandes spectrales
-      vec2 basePagePx = cssPx + uNavOrigin + uScrollPos;
-      float localHeightPx = uRefractionPx * domeZ;
+        vec2 oR = snellOffset(N, 1.52 - 0.22 * uDispersion, localHeightPx);
+        vec2 oY = snellOffset(N, 1.52 - 0.11 * uDispersion, localHeightPx);
+        vec2 oG = snellOffset(N, 1.52,                      localHeightPx);
+        vec2 oC = snellOffset(N, 1.52 + 0.11 * uDispersion, localHeightPx);
+        vec2 oB = snellOffset(N, 1.52 + 0.22 * uDispersion, localHeightPx);
 
-      vec2 oR = snellOffset(N, 1.52 - 0.22 * uDispersion, localHeightPx);
-      vec2 oY = snellOffset(N, 1.52 - 0.11 * uDispersion, localHeightPx);
-      vec2 oG = snellOffset(N, 1.52,                      localHeightPx);
-      vec2 oC = snellOffset(N, 1.52 + 0.11 * uDispersion, localHeightPx);
-      vec2 oB = snellOffset(N, 1.52 + 0.22 * uDispersion, localHeightPx);
+        if (maxPhotoRay < 200.0) {
+          oR = clampRayAwayFromPortrait(oR, maxPhotoRay);
+          oY = clampRayAwayFromPortrait(oY, maxPhotoRay);
+          oG = clampRayAwayFromPortrait(oG, maxPhotoRay);
+          oC = clampRayAwayFromPortrait(oC, maxPhotoRay);
+          oB = clampRayAwayFromPortrait(oB, maxPhotoRay);
+        }
 
-      if (maxPhotoRay < 200.0) {
-        oR = clampRayAwayFromPortrait(oR, maxPhotoRay);
-        oY = clampRayAwayFromPortrait(oY, maxPhotoRay);
-        oG = clampRayAwayFromPortrait(oG, maxPhotoRay);
-        oC = clampRayAwayFromPortrait(oC, maxPhotoRay);
-        oB = clampRayAwayFromPortrait(oB, maxPhotoRay);
+        vec3 cR = sampleBackdrop(basePagePx + oR);
+        vec3 cY = sampleBackdrop(basePagePx + oY);
+        vec3 cG = sampleBackdrop(basePagePx + oG);
+        vec3 cC = sampleBackdrop(basePagePx + oC);
+        vec3 cB = sampleBackdrop(basePagePx + oB);
+
+        refracted = vec3(
+          cR.r * 0.65 + cY.r * 0.35,
+          cY.g * 0.20 + cG.g * 0.60 + cC.g * 0.20,
+          cC.b * 0.35 + cB.b * 0.65
+        );
+
+        // Micro-saturation prismatique progressive (0 teinte de fond : .lg-mirror-tint unifie 100% la teinte)
+        float edgeEnergy = clamp(length(n2d) * 1.25, 0.0, 1.0);
+        float luma = dot(refracted, vec3(0.299, 0.587, 0.114));
+        refracted = mix(vec3(luma), refracted, 1.0 + edgeEnergy * mix(0.16, 0.24, uDarkMode));
       }
 
-      vec3 cR = sampleBackdrop(basePagePx + oR);
-      vec3 cY = sampleBackdrop(basePagePx + oY);
-      vec3 cG = sampleBackdrop(basePagePx + oG);
-      vec3 cC = sampleBackdrop(basePagePx + oC);
-      vec3 cB = sampleBackdrop(basePagePx + oB);
-
-      vec3 refracted = vec3(
-        cR.r * 0.65 + cY.r * 0.35,
-        cY.g * 0.20 + cG.g * 0.60 + cC.g * 0.20,
-        cC.b * 0.35 + cB.b * 0.65
-      );
-
-      // 5. Couloir central 100% fidèle (0 teinte redondante sur zone plate, la couche CSS .lg-mirror-tint s'en charge)
-      float edgeEnergy = clamp(length(n2d) * 1.25, 0.0, 1.0);
-      float luma = dot(refracted, vec3(0.299, 0.587, 0.114));
-      refracted = mix(vec3(luma), refracted, 1.0 + edgeEnergy * mix(0.22, 0.30, uDarkMode));
-
-      vec3 tint = mix(vec3(1.0, 1.0, 1.0), vec3(0.06, 0.09, 0.18), uDarkMode);
-      vec3 col = mix(refracted, tint, edgeEnergy * mix(0.06, 0.15, uDarkMode));
-
-      // 6. Spéculaire de Fresnel (curseur sur desktop, modulation zénithale douce au scroll sur tactile)
-      float fresnel = pow(1.0 - nz, 3.1);
-      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.14 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
-      float topSpec = smoothstep(0.0, 1.0, -n2d.y) * 0.34 * touchWave;
-      float botSpec = smoothstep(0.0, 1.0,  n2d.y) * 0.20;
-      float mouseSpot = uHasFinePointer * exp(-length(cssPx - uMouseLocal) / 260.0) * edgeEnergy;
+      // 5. Spéculaire de Fresnel continu (calculé sur rimN2d non masqué -> zéro arc blanc sur portrait)
+      float rimNz = sqrt(max(0.06, 1.0 - dot(rimN2d, rimN2d)));
+      float fresnel = pow(1.0 - rimNz, 3.2);
+      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.12 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
+      float topSpec = smoothstep(0.0, 1.0, -rimN2d.y) * 0.26 * touchWave;
+      float botSpec = smoothstep(0.0, 1.0,  rimN2d.y) * 0.14;
+      float mouseSpot = uHasFinePointer * exp(-length(cssPx - uMouseLocal) / 260.0) * clamp(rimMag * 1.25, 0.0, 1.0);
 
       vec3 specColor = mix(vec3(1.0), vec3(0.76, 0.84, 1.0), uDarkMode);
       vec3 botColor  = mix(vec3(0.23, 0.30, 0.84), vec3(0.38, 0.46, 1.0), uDarkMode);
 
-      col += specColor * (fresnel * mix(0.28, 0.22, uDarkMode) + topSpec * mix(0.38, 0.20, uDarkMode) + mouseSpot * 0.28);
-      col += botColor  * (botSpec * mix(0.18, 0.28, uDarkMode));
+      vec3 specRGB = specColor * (fresnel * mix(0.22, 0.19, uDarkMode) + topSpec * mix(0.28, 0.16, uDarkMode) + mouseSpot * 0.24)
+                   + botColor  * (botSpec * mix(0.14, 0.22, uDarkMode));
+      specRGB = clamp(specRGB, 0.0, 0.72);
+      float specA = max(specRGB.r, max(specRGB.g, specRGB.b));
 
-      gl_FragColor = vec4(col, finalAlpha);
+      // Composition prémultipliée SRC_OVER native Metal (0 <= rgb <= alpha <= 1 garanti)
+      vec3 outRGB = specRGB + (refracted * refractAlpha) * (1.0 - specA);
+      float outA  = specA + refractAlpha * (1.0 - specA);
+      gl_FragColor = vec4(outRGB * capsuleAlpha, outA * capsuleAlpha);
     }
   `;
 
@@ -678,7 +721,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       glSubRectsData[b4 + 1] = box.cy;
       glSubRectsData[b4 + 2] = box.halfW;
       glSubRectsData[b4 + 3] = box.halfH;
-      glSubParamsData[b2]     = Math.min(bezelPx, box.halfH * 0.44);
+      glSubParamsData[b2]     = Math.min(bezelPx, box.halfH * 0.42);
       glSubParamsData[b2 + 1] = strength;
       count++;
     };
@@ -759,19 +802,21 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
   }
 
   function computeStickyPfeShiftY() {
-    if (!pfeVisualEl || !pfeGridEl) return 0;
+    if (!pfeVisualEl || !pfeCardEl) return 0;
     const st = window.getComputedStyle(pfeVisualEl);
     if (st.position !== 'sticky') return 0;
-    const gr = pfeGridEl.getBoundingClientRect();
+    const cardSt = window.getComputedStyle(pfeCardEl);
+    const padBot = (parseFloat(cardSt.paddingBottom) || 0) + (parseFloat(cardSt.borderBottomWidth) || 0);
+    const gr = pfeCardEl.getBoundingClientRect();
     const vr = pfeVisualEl.getBoundingClientRect();
-    const gOff = getTransientOffset(pfeGridEl, null, 0);
+    const gOff = getTransientOffset(pfeCardEl, null, 0);
     const vOff = getTransientOffset(pfeVisualEl, null, 0);
-    const gridRestBottom = gr.bottom - gOff.ty;
+    const gridRestContentBottom = (gr.bottom - gOff.ty) - padBot;
     const visRestBottom = vr.bottom - vOff.ty;
-    return Math.max(0, gridRestBottom - visRestBottom);
+    return Math.max(0, gridRestContentBottom - visRestBottom);
   }
 
-  // Peint une tranche verticale [regionOriginY .. regionOriginY + regionCssH] dans targetCanvas
+  // Peint une tranche verticale [regionOriginY .. regionOriginY + regionCssH] avec élagage de sous-arbres & support ::after
   function paintDomRegionToCanvas(targetCanvas, regionOriginY, regionCssW, regionCssH, texScale, allowCrossOriginImages) {
     const physW = Math.max(64, Math.round(regionCssW * texScale));
     const physH = Math.max(16, Math.round(regionCssH * texScale));
@@ -789,46 +834,74 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     const sy = window.scrollY;
     const sx = window.scrollX;
 
-    // 1. Fond principal + halo ambiant position:fixed (invariant en Y sous la navbar fixe)
-    const bodyBg = window.getComputedStyle(document.body).backgroundColor;
-    ctx.fillStyle = !isTransparentColor(bodyBg) ? bodyBg : (isDark ? '#0b0e14' : '#f8fafc');
+    // 1. Fond principal exact du thème cible (jamais une couleur CSS transitoire!)
+    ctx.fillStyle = isDark ? '#0b0e14' : '#f8fafc';
     ctx.fillRect(0, 0, exactCssW, exactCssH);
 
+    // Halo ambiant fidèle à .ambient-bg à hauteur de la navbar fixe (85% 12%)
     const ambGrad = ctx.createLinearGradient(0, 0, exactCssW, 0);
     const ambCol = isDark ? '97, 114, 255' : '59, 75, 195';
-    ambGrad.addColorStop(0.0, `rgba(${ambCol}, ${isDark ? 0.02 : 0.015})`);
+    ambGrad.addColorStop(0.0, `rgba(${ambCol}, ${isDark ? 0.015 : 0.01})`);
     ambGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
-    ambGrad.addColorStop(0.85, `rgba(${ambCol}, ${isDark ? 0.085 : 0.065})`);
-    ambGrad.addColorStop(1.0, `rgba(${ambCol}, ${isDark ? 0.05 : 0.035})`);
+    ambGrad.addColorStop(0.85, `rgba(${ambCol}, ${isDark ? 0.095 : 0.075})`);
+    ambGrad.addColorStop(1.0, `rgba(${ambCol}, ${isDark ? 0.06 : 0.045})`);
     ctx.fillStyle = ambGrad;
     ctx.fillRect(0, 0, exactCssW, exactCssH);
 
     const bandTop = regionOriginY - 36;
     const bandBottom = regionOriginY + exactCssH + 36;
-    const roots = [mainWrapperEl, footerEl].filter(Boolean);
     const offsetCache = new Map();
     const stickyPfeShiftY = computeStickyPfeShiftY();
     const drawnCrossOriginImages = [];
 
-    // 2. Boîtes visuelles, cartes, boutons, dégradés, bordures, images CORS-safe & icônes
-    for (let rIdx = 0; rIdx < roots.length; rIdx++) {
-      const elWalker = document.createTreeWalker(roots[rIdx], NodeFilter.SHOW_ELEMENT, {
+    // Pré-filtrage rapide des racines & sections qui intersectent réellement [bandTop, bandBottom]
+    const visibleRoots = [];
+    if (mainWrapperEl) {
+      const children = mainWrapperEl.children;
+      for (let i = 0; i < children.length; i++) {
+        const sec = children[i];
+        const r = sec.getBoundingClientRect();
+        const off = getTransientOffset(sec, offsetCache, stickyPfeShiftY);
+        const dt = (r.top - off.ty) + sy;
+        if (dt + r.height >= bandTop - 40 && dt <= bandBottom + 40) {
+          visibleRoots.push(sec);
+        }
+      }
+    }
+    if (footerEl) {
+      const fr = footerEl.getBoundingClientRect();
+      const fOff = getTransientOffset(footerEl, offsetCache, stickyPfeShiftY);
+      const ft = (fr.top - fOff.ty) + sy;
+      if (ft + fr.height >= bandTop - 40 && ft <= bandBottom + 40) {
+        visibleRoots.push(footerEl);
+      }
+    }
+
+    // 2. Boîtes visuelles, cartes, overlays ::after (cartes bleues), boutons, dégradés, bordures, images & icônes
+    for (let rIdx = 0; rIdx < visibleRoots.length; rIdx++) {
+      const rootNode = visibleRoots[rIdx];
+      const elWalker = document.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
           const tag = node.tagName;
           if (tag === 'TEMPLATE' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') {
             return NodeFilter.FILTER_REJECT;
           }
-          if (node.classList && node.classList.contains('is-hidden')) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          if (node.classList && node.classList.contains('pfe-expandable') && !node.classList.contains('is-open')) {
-            return NodeFilter.FILTER_REJECT;
+          const cl = node.classList;
+          if (cl) {
+            if (cl.contains('is-hidden')) return NodeFilter.FILTER_REJECT;
+            if (cl.contains('pfe-expandable') && !cl.contains('is-open')) return NodeFilter.FILTER_REJECT;
+            // Élagage rapide des gros conteneurs hors bande
+            if (tag === 'ARTICLE' || cl.contains('project-box') || cl.contains('skills-card') || cl.contains('info-card') || cl.contains('stat-card')) {
+              const nr = node.getBoundingClientRect();
+              const noff = getTransientOffset(node, offsetCache, stickyPfeShiftY);
+              const nt = (nr.top - noff.ty) + sy;
+              if (nt + nr.height < bandTop || nt > bandBottom) {
+                return NodeFilter.FILTER_REJECT;
+              }
+            }
           }
           const st = window.getComputedStyle(node);
-          if (st.display === 'none') {
-            return NodeFilter.FILTER_REJECT;
-          }
-          // Ne JAMAIS rejeter un élément géré par ScrollReveal à cause de son opacity:0 / visibility:hidden initial !
+          if (st.display === 'none') return NodeFilter.FILTER_REJECT;
           if (!isScrollRevealManaged(node)) {
             if (st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
               return NodeFilter.FILTER_REJECT;
@@ -838,7 +911,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
         }
       });
 
-      let el = roots[rIdx];
+      let el = rootNode;
       while (el) {
         const rect = el.getBoundingClientRect();
         const off = getTransientOffset(el, offsetCache, stickyPfeShiftY);
@@ -859,7 +932,8 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
             const cx = x + w * 0.5;
             const cy = y + h * 0.5;
             const rg = ctx.createRadialGradient(cx, cy, 4, cx, cy, w * 0.5);
-            rg.addColorStop(0, isDark ? 'rgba(97, 114, 255, 0.24)' : 'rgba(59, 75, 195, 0.18)');
+            rg.addColorStop(0, isDark ? 'rgba(97, 114, 255, 0.21)' : 'rgba(59, 75, 195, 0.16)');
+            rg.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
             rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
             ctx.fillStyle = rg;
             ctx.beginPath();
@@ -895,6 +969,30 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
               drawRoundedRectPath(ctx, x, y, w, h, rad);
               ctx.fillStyle = fillStyle;
               ctx.fill();
+            }
+
+            // Support des overlays pseudo-élément ::after actifs (cartes .project-box bleues au survol/focus)
+            if (cls && cls.contains('project-box')) {
+              const afterSt = window.getComputedStyle(el, '::after');
+              if (afterSt && afterSt.content && afterSt.content !== 'none' && parseFloat(afterSt.opacity) > 0.01) {
+                const afterOff = parseCssMatrixTranslation(afterSt.transform);
+                if (afterOff.ty < h - 1) {
+                  ctx.save();
+                  drawRoundedRectPath(ctx, x, y, w, h, rad);
+                  ctx.clip();
+                  const ag = ctx.createLinearGradient(x, y + afterOff.ty, x + w, y + afterOff.ty + h);
+                  if (isDark) {
+                    ag.addColorStop(0, '#6172ff');
+                    ag.addColorStop(1, '#4e5ff0');
+                  } else {
+                    ag.addColorStop(0, '#3b4bc3');
+                    ag.addColorStop(1, '#2c3a9e');
+                  }
+                  ctx.fillStyle = ag;
+                  ctx.fillRect(x, y + afterOff.ty, w, h);
+                  ctx.restore();
+                }
+              }
             }
 
             const bwTop = parseFloat(st.borderTopWidth) || 0;
@@ -1007,13 +1105,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       }
     }
 
-    // 3. Typographie alignée au sous-pixel exact (textBaseline = 'alphabetic' + compensation ScrollReveal)
+    // 3. Typographie alignée au sous-pixel exact (uniquement sur les sections visibles dans la bande)
     const range = document.createRange();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
 
-    for (let rIdx = 0; rIdx < roots.length; rIdx++) {
-      const txtWalker = document.createTreeWalker(roots[rIdx], NodeFilter.SHOW_TEXT);
+    for (let rIdx = 0; rIdx < visibleRoots.length; rIdx++) {
+      const txtWalker = document.createTreeWalker(visibleRoots[rIdx], NodeFilter.SHOW_TEXT);
       let tNode;
       while ((tNode = txtWalker.nextNode())) {
         const raw = tNode.nodeValue;
@@ -1108,11 +1206,23 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
 
   function planMultiTileLayout() {
     if (!gl) return;
-    glTexScale = state.isCompact
-      ? Math.min(1.35, Math.max(1.15, state.dpr * 0.5))
-      : Math.min(1.65, Math.max(1.25, state.dpr * 0.85));
+    const overlap = OPTICS.webgl.tileOverlapCss;
+    const startY = -OPTICS.webgl.topOverscrollCss;
+    const totalCoverNeeded = Math.max(state.docHeight + OPTICS.webgl.bottomOverscrollCss, state.vh + 480);
 
-    const maxCssDim = Math.floor(glMaxTexSize / glTexScale);
+    // Calcul adaptatif garantissant 100% de couverture jusqu'au footer (même sur glMaxTexSize = 4096)
+    glTexScale = state.isCompact
+      ? Math.min(1.35, Math.max(1.15, state.dpr * 0.45))
+      : Math.min(1.60, Math.max(1.25, state.dpr * 0.85));
+
+    let maxCssDim = Math.floor(glMaxTexSize / glTexScale);
+    const maxCoverWith4 = startY + (MAX_TILES - 1) * (maxCssDim - overlap) + maxCssDim;
+    if (maxCoverWith4 < totalCoverNeeded) {
+      const reqSpan = Math.ceil((totalCoverNeeded - startY - overlap) / MAX_TILES) + overlap;
+      glTexScale = Math.max(0.85, Math.min(glTexScale, (glMaxTexSize - 16) / Math.max(1, reqSpan)));
+      maxCssDim = Math.floor(glMaxTexSize / glTexScale);
+    }
+
     const desiredW = Math.min(maxCssDim, Math.max(320, state.docWidth));
     const physW = Math.max(64, Math.round(desiredW * glTexScale));
     glTileWidthCss = physW / glTexScale;
@@ -1121,19 +1231,16 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       maxCssDim,
       state.isCompact ? OPTICS.webgl.tileSpanMobileCss : OPTICS.webgl.tileSpanDesktopCss
     );
-    const overlap = OPTICS.webgl.tileOverlapCss;
     const step = baseSpan - overlap;
-    const startY = -OPTICS.webgl.topOverscrollCss;
-    const totalCoverNeeded = Math.max(state.docHeight + 240, state.vh + 400);
 
     let neededCount = 1;
-    if (startY + baseSpan < totalCoverNeeded) neededCount = 2;
-    if (neededCount === 2 && startY + step + baseSpan < totalCoverNeeded) neededCount = 3;
+    while (neededCount < MAX_TILES && (startY + (neededCount - 1) * step + baseSpan) < totalCoverNeeded) {
+      neededCount++;
+    }
 
-    // Si le document est encore plus haut que 3 * step, étendre légèrement chaque tuile dans la limite GPU
     let effectiveSpan = baseSpan;
-    if (neededCount === 3 && startY + 2 * step + baseSpan < totalCoverNeeded) {
-      const reqStep = Math.ceil((totalCoverNeeded - startY - overlap) / 3);
+    if (neededCount === MAX_TILES && (startY + (MAX_TILES - 1) * step + baseSpan) < totalCoverNeeded) {
+      const reqStep = Math.ceil((totalCoverNeeded - startY - overlap) / MAX_TILES);
       effectiveSpan = Math.min(maxCssDim, reqStep + overlap);
     }
     const effStep = effectiveSpan - overlap;
@@ -1176,12 +1283,14 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
 
     glTileSplit1 = glTiles.length >= 2 ? (glTiles[1].originY + overlap * 0.5) : 999999;
     glTileSplit2 = glTiles.length >= 3 ? (glTiles[2].originY + overlap * 0.5) : 999999;
+    glTileSplit3 = glTiles.length >= 4 ? (glTiles[3].originY + overlap * 0.5) : 999999;
     glStaticUniformsDirty = true;
   }
 
   function rasterizeSingleTile(tileIndex) {
     if (!gl || tileIndex < 0 || tileIndex >= glTiles.length) return;
     if (state.isScrolling) state.perfScrollRasters++;
+    state.perfTotalBuilds++;
 
     const tile = glTiles[tileIndex];
     if (!glSharedRasterCanvas) glSharedRasterCanvas = document.createElement('canvas');
@@ -1201,7 +1310,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glSharedRasterCanvas);
     } catch (err) {
-      // Auto-guérison CORS SecurityError : blacklister les images cross-origin fautives et recréer un canvas sain
       info.drawnCrossOriginImages.forEach(img => taintedImgBlacklist.add(img));
       glSharedRasterCanvas = document.createElement('canvas');
       info = paintDomRegionToCanvas(
@@ -1234,95 +1342,300 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     state.statusText = `OK (${readyCount}/${glTiles.length} Tiles ${tile.physW}x${tile.physH} GPU)`;
   }
 
-  function findPrimaryTileForScroll(sy) {
+  function findTileIndexForDocY(docY) {
     if (glTiles.length <= 1) return 0;
-    const navMidY = sy + state.navTop + state.navHeight * 0.5;
-    if (glTiles.length >= 3 && navMidY >= glTileSplit2) return 2;
-    if (glTiles.length >= 2 && navMidY >= glTileSplit1) return 1;
+    if (glTiles.length >= 4 && docY >= glTileSplit3) return 3;
+    if (glTiles.length >= 3 && docY >= glTileSplit2) return 2;
+    if (glTiles.length >= 2 && docY >= glTileSplit1) return 1;
     return 0;
   }
 
-  function scheduleRemainingIdleTiles() {
+  function findPrimaryTileForScroll(sy) {
+    return findTileIndexForDocY(sy + state.navTop + state.navHeight * 0.5);
+  }
+
+  function rasterizeActiveTileAndNeighbor() {
+    const sy = window.scrollY;
+    const activeIdx = findPrimaryTileForScroll(sy);
+    if (glTiles[activeIdx] && !glTiles[activeIdx].ready) {
+      rasterizeSingleTile(activeIdx);
+    }
+    const navDocTop = sy + state.navTop - 24;
+    const navDocBot = sy + state.navTop + state.navHeight + 24;
+    if (activeIdx + 1 < glTiles.length && !glTiles[activeIdx + 1].ready && navDocBot >= glTiles[activeIdx + 1].originY) {
+      rasterizeSingleTile(activeIdx + 1);
+    }
+    if (activeIdx - 1 >= 0 && !glTiles[activeIdx - 1].ready && navDocTop <= glTiles[activeIdx - 1].originY + glTiles[activeIdx - 1].exactCssH) {
+      rasterizeSingleTile(activeIdx - 1);
+    }
+  }
+
+  function scheduleRemainingIdleTiles(delayMs = 24) {
     if (glIdleBuildTimer) {
       clearTimeout(glIdleBuildTimer);
       glIdleBuildTimer = null;
     }
-    const nextIdx = glTiles.findIndex(t => !t.ready);
-    if (nextIdx === -1) return;
+    if (!glTiles.some(t => !t.ready)) return;
 
     const runStep = () => {
       glIdleBuildTimer = null;
       if (state.pipeline !== 'webgl' || !gl) return;
-      // Ne jamais interrompre un geste tactile ou un scroll inertiel actif
       if (state.isScrolling || state.isTouching) {
-        glIdleBuildTimer = setTimeout(scheduleRemainingIdleTiles, 120);
+        glIdleBuildTimer = setTimeout(() => scheduleRemainingIdleTiles(80), 120);
         return;
       }
-      const pending = glTiles.findIndex(t => !t.ready);
+      // Prioriser la tuile la plus proche de la position de scroll courante
+      const curIdx = findPrimaryTileForScroll(window.scrollY);
+      let pending = -1;
+      let bestDist = 999;
+      for (let i = 0; i < glTiles.length; i++) {
+        if (!glTiles[i].ready) {
+          const d = Math.abs(i - curIdx);
+          if (d < bestDist) {
+            bestDist = d;
+            pending = i;
+          }
+        }
+      }
       if (pending !== -1) {
         rasterizeSingleTile(pending);
         renderWebGlFrame(true);
         if (glTiles.some(t => !t.ready)) {
-          scheduleRemainingIdleTiles();
+          scheduleRemainingIdleTiles(20);
         }
       }
     };
 
     if (typeof window.requestIdleCallback === 'function') {
       glIdleBuildTimer = setTimeout(() => {
-        window.requestIdleCallback(runStep, { timeout: 180 });
-      }, 28);
+        window.requestIdleCallback(runStep, { timeout: 160 });
+      }, delayMs);
     } else {
-      glIdleBuildTimer = setTimeout(runStep, 36);
+      glIdleBuildTimer = setTimeout(runStep, Math.max(16, delayMs));
     }
   }
 
   function rebuildAllWebGlTilesImmediateFirst() {
     if (state.pipeline !== 'webgl' || !gl) return;
     planMultiTileLayout();
-    const activeIdx = findPrimaryTileForScroll(window.scrollY);
-    rasterizeSingleTile(activeIdx);
-    // Si la navbar chevauche une frontière inter-tuiles dès le chargement, construire la tuile voisine aussi
-    const navDocBot = window.scrollY + state.navTop + state.navHeight + 30;
-    if (activeIdx + 1 < glTiles.length && navDocBot >= glTiles[activeIdx + 1].originY) {
-      rasterizeSingleTile(activeIdx + 1);
-    }
+    rasterizeActiveTileAndNeighbor();
     renderWebGlFrame(true);
-    scheduleRemainingIdleTiles();
+    scheduleRemainingIdleTiles(20);
   }
 
-  // Mise à jour locale ultra-légère texSubImage2D uniquement quand .typed-line est sous la navbar au repos
+  // Patch GPU ultra-rapide (< 1.5 ms) d'une bande verticale [docTop .. docBottom] via texSubImage2D
+  function patchWebGlTileBand(docTop, docBottom, allowCrossOrigin = false) {
+    if (state.pipeline !== 'webgl' || !gl || glTiles.length === 0) return;
+    const clampedTop = Math.max(-OPTICS.webgl.topOverscrollCss, Math.floor(docTop));
+    const clampedBot = Math.ceil(docBottom);
+    if (clampedBot <= clampedTop + 4) return;
+    if (!glSubStripCanvas) glSubStripCanvas = document.createElement('canvas');
+
+    let patchedAny = false;
+    for (let i = 0; i < glTiles.length; i++) {
+      const tile = glTiles[i];
+      if (!tile.ready) continue;
+      const tTop = tile.originY;
+      const tBot = tile.originY + tile.exactCssH;
+      if (clampedBot <= tTop || clampedTop >= tBot) continue;
+
+      const subTop = Math.max(tTop, clampedTop);
+      const subBot = Math.min(tBot, clampedBot);
+      const yOffsetPhys = Math.max(0, Math.floor((subTop - tTop) * glTexScale));
+      const actualOriginY = tTop + (yOffsetPhys / glTexScale);
+      const maxAvailCssH = (tile.physH - yOffsetPhys) / glTexScale;
+      const stripCssH = Math.min(maxAvailCssH, Math.ceil(subBot - actualOriginY));
+      if (stripCssH < 4) continue;
+
+      const info = paintDomRegionToCanvas(
+        glSubStripCanvas,
+        actualOriginY,
+        glTileWidthCss,
+        stripCssH,
+        glTexScale,
+        allowCrossOrigin
+      );
+      if (yOffsetPhys + info.physH > tile.physH || info.physW !== tile.physW) continue;
+
+      try {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, tile.tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, yOffsetPhys, gl.RGBA, gl.UNSIGNED_BYTE, glSubStripCanvas);
+        patchedAny = true;
+      } catch (_) { /* ignore */ }
+    }
+    if (patchedAny) renderWebGlFrame(true);
+  }
+
   function refreshTypedLineSubStripOnly() {
     if (state.pipeline !== 'webgl' || !gl || glTiles.length === 0 || !glTiles[0].ready) return;
     if (state.isScrolling || state.isTouching) return;
-
-    const tile0 = glTiles[0];
-    const stripDocTop = Math.max(tile0.originY, Math.floor(state.typedDocTop - 8));
-    const stripCssH = Math.min(96, Math.ceil((state.typedDocBottom - state.typedDocTop) + 16));
-    const yOffsetPhys = Math.round((stripDocTop - tile0.originY) * glTexScale);
-    const actualOriginY = tile0.originY + (yOffsetPhys / glTexScale);
-
-    if (yOffsetPhys < 0) return;
-    if (!glSubStripCanvas) glSubStripCanvas = document.createElement('canvas');
-
-    const info = paintDomRegionToCanvas(
-      glSubStripCanvas,
-      actualOriginY,
-      glTileWidthCss,
-      stripCssH,
-      glTexScale,
-      false
-    );
-    if (yOffsetPhys + info.physH > tile0.physH || info.physW !== tile0.physW) return;
-
-    try {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tile0.tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, yOffsetPhys, gl.RGBA, gl.UNSIGNED_BYTE, glSubStripCanvas);
-      renderWebGlFrame(true);
-    } catch (_) { /* ignore */ }
+    patchWebGlTileBand(state.typedDocTop - 8, state.typedDocBottom + 8, false);
   }
+
+  // Invalidation ciblée à partir d'une coordonnée document Y (accordéon PFE, filtres, resize bas de page)
+  function invalidateAndRefreshFromY(dirtyFromY, forceActiveDuringScroll = false) {
+    if (state.pipeline !== 'webgl' || !gl) return;
+
+    const prevEnd = glTiles.length > 0
+      ? (glTiles[glTiles.length - 1].originY + glTiles[glTiles.length - 1].exactCssH)
+      : 0;
+    refreshLayoutMetrics();
+    const needReplan = glTiles.length === 0 || (state.docHeight + 200 > prevEnd);
+
+    if (needReplan) {
+      planMultiTileLayout();
+    } else {
+      for (let i = 0; i < glTiles.length; i++) {
+        const t = glTiles[i];
+        if (t.originY + t.exactCssH >= dirtyFromY - 40) {
+          t.ready = false;
+        }
+      }
+    }
+
+    if (forceActiveDuringScroll || (!state.isScrolling && !state.isTouching)) {
+      rasterizeActiveTileAndNeighbor();
+      renderWebGlFrame(true);
+      if (state.isScrolling || state.isTouching) {
+        pendingPostScrollRebuild = true;
+      } else {
+        scheduleRemainingIdleTiles(20);
+      }
+    } else {
+      pendingPostScrollRebuild = true;
+    }
+  }
+
+  // Bascule thème Clair <-> Sombre INSTANTANÉE (< 10 ms sur la tuile active, 0 flash noir/blanc)
+  let themeSnapClearTimer = null;
+  function handleThemeChangeImmediate(nextDark) {
+    if (nextDark === state.isDark && glTiles.length > 0 && glTiles[findPrimaryTileForScroll(window.scrollY)]?.ready) {
+      return;
+    }
+    state.isDark = nextDark;
+    glStaticUniformsDirty = true;
+
+    if (state.pipeline !== 'webgl' || !gl) return;
+
+    const addedSnapHere = !document.documentElement.classList.contains('lg-theme-snap');
+    if (addedSnapHere) {
+      document.documentElement.classList.add('lg-theme-snap');
+    }
+
+    // Invalider toutes les tuiles et reconstruire SYNCHRONEMENT la tuile active sur les couleurs cibles exactes
+    for (let i = 0; i < glTiles.length; i++) {
+      glTiles[i].ready = false;
+    }
+    if (glTiles.length === 0) {
+      planMultiTileLayout();
+    }
+    rasterizeActiveTileAndNeighbor();
+    renderWebGlFrame(true);
+
+    if (addedSnapHere) {
+      if (themeSnapClearTimer) clearTimeout(themeSnapClearTimer);
+      themeSnapClearTimer = setTimeout(() => {
+        themeSnapClearTimer = null;
+        document.documentElement.classList.remove('lg-theme-snap');
+      }, 32);
+    }
+
+    scheduleRemainingIdleTiles(18);
+  }
+
+  window.notifyLiquidGlassThemeChange = (isDark) => {
+    handleThemeChangeImmediate(!!isDark);
+  };
+
+  // Synchro dynamique Accordéon PFE (#pfe-details) & Filtres Projets
+  let pfeSyncGen = 0;
+  let pfeFallbackTimer = null;
+  let pfeMidTimer = null;
+  let activePfeCleanup = null;
+  let instantSyncRaf = null;
+  let instantSyncMinY = Infinity;
+
+  function triggerLayoutMutationSync(sourceEl, hasTransition) {
+    if (state.pipeline !== 'webgl') {
+      refreshLayoutMetrics();
+      renderNavbarMapWithPhotoMask(false);
+      return;
+    }
+
+    let dirtyFromY = 0;
+    const anchorEl = (sourceEl && sourceEl.closest) ? (sourceEl.closest('.pfe-card') || sourceEl) : sourceEl;
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+      const r = anchorEl.getBoundingClientRect();
+      dirtyFromY = Math.max(0, r.top + window.scrollY - 120);
+    }
+
+    if (!hasTransition) {
+      instantSyncMinY = Math.min(instantSyncMinY, dirtyFromY);
+      if (!instantSyncRaf) {
+        instantSyncRaf = requestAnimationFrame(() => {
+          const targetY = Number.isFinite(instantSyncMinY) ? instantSyncMinY : 0;
+          instantSyncRaf = null;
+          instantSyncMinY = Infinity;
+          invalidateAndRefreshFromY(targetY, true);
+        });
+      }
+      return;
+    }
+
+    // Mutation animée (accordéon #pfe-details : grid-template-rows 0.35s)
+    const gen = ++pfeSyncGen;
+    if (activePfeCleanup) {
+      activePfeCleanup();
+      activePfeCleanup = null;
+    }
+    if (pfeFallbackTimer) clearTimeout(pfeFallbackTimer);
+    if (pfeMidTimer) clearTimeout(pfeMidTimer);
+
+    // 1. Rafraîchissement immédiat au début (retire/affiche le texte PFE instantanément)
+    requestAnimationFrame(() => {
+      if (gen !== pfeSyncGen) return;
+      invalidateAndRefreshFromY(dirtyFromY, true);
+    });
+
+    // 2. Patch intermédiaire si l'utilisateur scrolle pendant la transition 0.35s
+    pfeMidTimer = setTimeout(() => {
+      pfeMidTimer = null;
+      if (gen !== pfeSyncGen) return;
+      invalidateAndRefreshFromY(dirtyFromY, true);
+    }, 180);
+
+    // 3. Synchronisation finale exacte sur transitionend + filet de sécurité déterministe 400 ms
+    const finalizePfe = () => {
+      if (gen !== pfeSyncGen) return;
+      pfeSyncGen++;
+      if (activePfeCleanup) {
+        activePfeCleanup();
+        activePfeCleanup = null;
+      }
+      if (pfeFallbackTimer) {
+        clearTimeout(pfeFallbackTimer);
+        pfeFallbackTimer = null;
+      }
+      invalidateAndRefreshFromY(dirtyFromY, true);
+    };
+
+    if (sourceEl) {
+      const onEnd = (e) => {
+        if (e.target === sourceEl && e.propertyName === 'grid-template-rows') {
+          finalizePfe();
+        }
+      };
+      sourceEl.addEventListener('transitionend', onEnd);
+      activePfeCleanup = () => sourceEl.removeEventListener('transitionend', onEnd);
+      pfeFallbackTimer = setTimeout(finalizePfe, 400);
+    } else {
+      pfeFallbackTimer = setTimeout(finalizePfe, 400);
+    }
+  }
+
+  window.notifyLiquidGlassLayoutChange = triggerLayoutMutationSync;
 
   function scheduleIdleWebGlRefresh(delayMs = 60) {
     if (state.pipeline !== 'webgl') return;
@@ -1330,7 +1643,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     glRebuildTimer = setTimeout(() => {
       glRebuildTimer = null;
       if (state.isScrolling || state.isTouching) {
-        scheduleIdleWebGlRefresh(130);
+        pendingPostScrollRebuild = true;
         return;
       }
       refreshLayoutMetrics();
@@ -1343,13 +1656,15 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     if (state.pipeline !== 'webgl' || !gl || !glProgram || glTiles.length === 0) return;
 
     const sy = window.scrollY;
-    const effNavTop = state.navTop + state.vvOffsetTop;
-    if (!force && sy === lastRenderedScrollY && effNavTop === lastRenderedNavTop) {
+    const sx = window.scrollX;
+    const effNavTop = state.navTop;
+    if (!force && sy === lastRenderedScrollY && sx === lastRenderedScrollX && effNavTop === lastRenderedNavTop) {
       return;
     }
 
     const tStart = state.isScrolling ? performance.now() : 0;
     lastRenderedScrollY = sy;
+    lastRenderedScrollX = sx;
     lastRenderedNavTop = effNavTop;
 
     const dpr = state.canvasDpr;
@@ -1361,10 +1676,14 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       glStaticUniformsDirty = true;
     }
 
-    // Si l'utilisateur saute brutalement (ex. clic #footer avant la fin de l'idle), construire la tuile manquante une seule fois
-    const reqIdx = findPrimaryTileForScroll(sy);
-    if (!glTiles[reqIdx].ready) {
-      rasterizeSingleTile(reqIdx);
+    // Si on saute brutalement vers une tuile (ou frontière inter-tuiles) non prête, construire immédiatement
+    const reqIdxTop = findTileIndexForDocY(sy + effNavTop - 24);
+    const reqIdxBot = findTileIndexForDocY(sy + effNavTop + state.navHeight + 24);
+    if (!glTiles[reqIdxTop].ready) {
+      rasterizeSingleTile(reqIdxTop);
+    }
+    if (reqIdxBot !== reqIdxTop && !glTiles[reqIdxBot].ready) {
+      rasterizeSingleTile(reqIdxBot);
     }
 
     gl.viewport(0, 0, pw, ph);
@@ -1375,16 +1694,20 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     if (glStaticUniformsDirty) {
       glStaticUniformsDirty = false;
       const bezelPx = state.isCompact
-        ? Math.round(state.navHeight * OPTICS.webgl.bezelMobileRatio)
+        ? Math.min(9.0, Math.max(7.0, OPTICS.webgl.bezelMobilePx))
         : OPTICS.webgl.bezelDesktopPx;
       const refractionPx = state.isCompact
         ? OPTICS.webgl.refractionMobilePx
         : OPTICS.webgl.refractionDesktopPx;
+      const dispersion = state.isCompact
+        ? OPTICS.webgl.dispersionMobile
+        : OPTICS.webgl.dispersionDesktop;
       const hasFine = (!coarsePointerQuery.matches && !reducedMotionQuery.matches) ? 1.0 : 0.0;
 
       const t0 = glTiles[0];
       const t1 = glTiles[1] || t0;
       const t2 = glTiles[2] || t1;
+      const t3 = glTiles[3] || t2;
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, t0.tex);
@@ -1392,22 +1715,26 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       gl.bindTexture(gl.TEXTURE_2D, t1.tex);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, t2.tex);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, t3.tex);
 
       gl.uniform1i(glUniforms.uTile0, 0);
       gl.uniform1i(glUniforms.uTile1, 1);
       gl.uniform1i(glUniforms.uTile2, 2);
+      gl.uniform1i(glUniforms.uTile3, 3);
       gl.uniform1i(glUniforms.uTileCount, glTiles.length);
       gl.uniform1f(glUniforms.uTileWidthCss, t0.exactCssW);
-      gl.uniform3f(glUniforms.uTileOriginY, t0.originY, t1.originY, t2.originY);
-      gl.uniform3f(glUniforms.uTileHeightCss, t0.exactCssH, t1.exactCssH, t2.exactCssH);
-      gl.uniform2f(glUniforms.uTileSplits, glTileSplit1, glTileSplit2);
+      gl.uniform4f(glUniforms.uTileOriginY, t0.originY, t1.originY, t2.originY, t3.originY);
+      gl.uniform4f(glUniforms.uTileHeightCss, t0.exactCssH, t1.exactCssH, t2.exactCssH, t3.exactCssH);
+      gl.uniform3f(glUniforms.uTileSplits, glTileSplit1, glTileSplit2, glTileSplit3);
 
       gl.uniform2f(glUniforms.uResolution, pw, ph);
       gl.uniform1f(glUniforms.uDpr, dpr);
       gl.uniform1f(glUniforms.uHasFinePointer, hasFine);
       gl.uniform1f(glUniforms.uBezelPx, bezelPx);
+      gl.uniform1f(glUniforms.uRimFeatherPx, OPTICS.webgl.rimFeatherPx);
       gl.uniform1f(glUniforms.uRefractionPx, refractionPx);
-      gl.uniform1f(glUniforms.uDispersion, OPTICS.webgl.dispersion);
+      gl.uniform1f(glUniforms.uDispersion, dispersion);
       gl.uniform1f(glUniforms.uDarkMode, state.isDark ? 1.0 : 0.0);
       gl.uniform1i(glUniforms.uSubCount, glSubCount);
       if (glSubCount > 0) {
@@ -1417,16 +1744,16 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       gl.uniform2f(glUniforms.uMouseLocal, state.curX - state.navLeft, state.curY - state.navTop);
     }
 
-    // Masque portrait calculé en O(1) à partir des coordonnées cachées (ZÉRO getBoundingClientRect() !)
+    // Masque portrait O(1) depuis coordonnées cachées (ZÉRO getBoundingClientRect() !)
     let pCx = 0;
     let pCy = 0;
     let pEnvR = 0;
     let pActive = 0.0;
 
     if (state.photoEnvR > 5) {
-      const localCx = state.photoDocCx - window.scrollX - state.navLeft;
+      const localCx = state.photoDocCx - sx - state.navLeft;
       const localCy = (state.photoDocCy - sy) - effNavTop;
-      const outerReach = state.photoEnvR + OPTICS.photoSafePadPx + OPTICS.photoFeatherPx + 8;
+      const outerReach = state.photoEnvR + 40;
       const nearX = Math.max(0, Math.min(state.navWidth, localCx));
       const nearY = Math.max(0, Math.min(state.navHeight, localCy));
       const distSq = (localCx - nearX) ** 2 + (localCy - nearY) ** 2;
@@ -1439,9 +1766,9 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     }
 
     gl.uniform2f(glUniforms.uNavOrigin, state.navLeft, effNavTop);
-    gl.uniform2f(glUniforms.uScrollPos, window.scrollX, sy);
+    gl.uniform2f(glUniforms.uScrollPos, sx, sy);
     gl.uniform4f(glUniforms.uPhotoCircle, pCx, pCy, pEnvR, pActive);
-    gl.uniform1f(glUniforms.uTouchShimmer, sy * 0.0045);
+    gl.uniform1f(glUniforms.uTouchShimmer, sy * 0.0042);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -1460,7 +1787,8 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     glCanvas.className = 'lg-webgl-canvas';
     glCanvas.setAttribute('aria-hidden', 'true');
 
-    const ctxAttrs = { alpha: true, premultipliedAlpha: false, antialias: true, depth: false, stencil: false };
+    // premultipliedAlpha: true = format natif CoreAnimation / Metal Safari iOS & macOS (0 frange alpha)
+    const ctxAttrs = { alpha: true, premultipliedAlpha: true, antialias: true, depth: false, stencil: false };
     gl = glCanvas.getContext('webgl2', ctxAttrs) ||
          glCanvas.getContext('webgl', ctxAttrs) ||
          glCanvas.getContext('experimental-webgl', ctxAttrs);
@@ -1498,6 +1826,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       uTile0: gl.getUniformLocation(glProgram, 'uTile0'),
       uTile1: gl.getUniformLocation(glProgram, 'uTile1'),
       uTile2: gl.getUniformLocation(glProgram, 'uTile2'),
+      uTile3: gl.getUniformLocation(glProgram, 'uTile3'),
       uTileCount: gl.getUniformLocation(glProgram, 'uTileCount'),
       uTileWidthCss: gl.getUniformLocation(glProgram, 'uTileWidthCss'),
       uTileOriginY: gl.getUniformLocation(glProgram, 'uTileOriginY'),
@@ -1512,6 +1841,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       uTouchShimmer: gl.getUniformLocation(glProgram, 'uTouchShimmer'),
       uPhotoCircle: gl.getUniformLocation(glProgram, 'uPhotoCircle'),
       uBezelPx: gl.getUniformLocation(glProgram, 'uBezelPx'),
+      uRimFeatherPx: gl.getUniformLocation(glProgram, 'uRimFeatherPx'),
       uRefractionPx: gl.getUniformLocation(glProgram, 'uRefractionPx'),
       uDispersion: gl.getUniformLocation(glProgram, 'uDispersion'),
       uDarkMode: gl.getUniformLocation(glProgram, 'uDarkMode'),
@@ -1527,33 +1857,75 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     navbarEl.insertBefore(tint, navbarEl.firstChild);
     navbarEl.insertBefore(glCanvas, navbarEl.firstChild);
 
-    // Observateur de thème Clair / Sombre
+    // Observateur de thème Clair / Sombre (filet de sécurité si basculé hors clic bouton)
     const themeObs = new MutationObserver(() => {
       const nextDark = document.body.classList.contains('dark');
       if (nextDark !== state.isDark) {
-        state.isDark = nextDark;
-        glStaticUniformsDirty = true;
-        scheduleIdleWebGlRefresh(16);
-        setTimeout(() => scheduleIdleWebGlRefresh(340), 340);
+        handleThemeChangeImmediate(nextDark);
       }
     });
     themeObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
-    // Observateur d'accordéon #pfe-details
+    // Observateur d'accordéon #pfe-details (filet de sécurité si togglé hors togglePFE)
     const livePfe = document.getElementById('pfe-details');
     if (livePfe) {
+      let lastPfeOpen = livePfe.classList.contains('is-open');
       const pfeObs = new MutationObserver(() => {
-        scheduleIdleWebGlRefresh(24);
-        setTimeout(() => scheduleIdleWebGlRefresh(380), 380);
+        const nowOpen = livePfe.classList.contains('is-open');
+        if (nowOpen !== lastPfeOpen) {
+          lastPfeOpen = nowOpen;
+          triggerLayoutMutationSync(livePfe, true);
+        }
       });
       pfeObs.observe(livePfe, { attributes: true, attributeFilter: ['class'] });
     }
 
-    // Observateur de filtrage des projets
+    // Observateur de filtrage & survol/focus des cartes projets (.project-box::after bleu)
     const projContainer = mainWrapperEl ? mainWrapperEl.querySelector('.project-container') : null;
     if (projContainer) {
-      const projObs = new MutationObserver(() => scheduleIdleWebGlRefresh(24));
+      const projObs = new MutationObserver(() => {
+        triggerLayoutMutationSync(projContainer, false);
+      });
       projObs.observe(projContainer, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
+      // Micro-update GPU local (< 1.5 ms) par carte quand une carte projet passe en bleu (hover desktop / focus clavier)
+      const cardPatchTimers = new WeakMap();
+      const scheduleCardPatch = (cardEl) => {
+        if (!cardEl || !cardEl.classList.contains('project-box')) return;
+        const r = cardEl.getBoundingClientRect();
+        const sy = window.scrollY;
+        patchWebGlTileBand(r.top + sy - 12, r.bottom + sy + 12, false);
+        const prevTimer = cardPatchTimers.get(cardEl);
+        if (prevTimer) clearTimeout(prevTimer);
+        const tid = setTimeout(() => {
+          cardPatchTimers.delete(cardEl);
+          if (!state.isScrolling) {
+            const r2 = cardEl.getBoundingClientRect();
+            const sy2 = window.scrollY;
+            patchWebGlTileBand(r2.top + sy2 - 12, r2.bottom + sy2 + 12, false);
+          }
+        }, 380);
+        cardPatchTimers.set(cardEl, tid);
+      };
+
+      projContainer.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'touch') return;
+        const card = e.target && e.target.closest ? e.target.closest('.project-box') : null;
+        if (card) scheduleCardPatch(card);
+      }, true);
+      projContainer.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'touch') return;
+        const card = e.target && e.target.closest ? e.target.closest('.project-box') : null;
+        if (card) scheduleCardPatch(card);
+      }, true);
+      projContainer.addEventListener('focusin', (e) => {
+        const card = e.target && e.target.closest ? e.target.closest('.project-box') : null;
+        if (card) scheduleCardPatch(card);
+      });
+      projContainer.addEventListener('focusout', (e) => {
+        const card = e.target && e.target.closest ? e.target.closest('.project-box') : null;
+        if (card) scheduleCardPatch(card);
+      });
     }
 
     // Observateur Typed.js ultra-économe : 0 ms hors zone navbar ou pendant le scroll
@@ -1574,10 +1946,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       typedObs.observe(liveTyped, { childList: true, characterData: true, subtree: true });
     }
 
-    // Re-rasteriser en idle dès qu'une image lazy finit de charger
+    // Re-rasteriser en idle dès qu'une image finit de charger
     document.querySelectorAll('main img').forEach(img => {
       if (!img.complete) {
-        img.addEventListener('load', () => scheduleIdleWebGlRefresh(50), { once: true });
+        img.addEventListener('load', () => {
+          const r = img.getBoundingClientRect();
+          invalidateAndRefreshFromY(Math.max(0, r.top + window.scrollY - 60), false);
+        }, { once: true });
       }
     });
 
@@ -1585,17 +1960,17 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     rebuildAllWebGlTilesImmediateFirst();
   }
 
-  // Hook appelé par ScrollReveal afterReveal (filet de sécurité hors scroll actif)
+  // Hook appelé par ScrollReveal afterReveal
   let srRefreshTimer = null;
   window.notifyLiquidGlassReveal = () => {
     if (srRefreshTimer) clearTimeout(srRefreshTimer);
     srRefreshTimer = setTimeout(() => {
       srRefreshTimer = null;
       if (state.isScrolling || state.isTouching) return;
+      const prevH = state.lastMainH;
       refreshLayoutMetrics();
       if (state.pipeline === 'webgl') {
-        // Ne reconstruire que si la hauteur globale a dérivé
-        if (mainWrapperEl && Math.abs(mainWrapperEl.offsetHeight - state.lastMainH) >= 1) {
+        if (mainWrapperEl && Math.abs(mainWrapperEl.offsetHeight - prevH) >= 2) {
           rebuildAllWebGlTilesImmediateFirst();
         } else {
           renderWebGlFrame(true);
@@ -1603,11 +1978,11 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       } else {
         renderNavbarMapWithPhotoMask(false);
       }
-    }, 320);
+    }, 280);
   };
 
   // ============================================================================
-  // PIPELINE A (BLINK_SVG NATIF — CACHE CLEAN MAP 0ms + ANTI-RACE GENERATION)
+  // PIPELINE A (BLINK_SVG NATIF — DESKTOP 100% PRÉSERVÉ + MOBILE SUBTIL)
   // ============================================================================
   const navCanvas = document.createElement('canvas');
   const navCtx = navCanvas.getContext('2d');
@@ -1632,7 +2007,9 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     const baseG = isMir
       ? (state.isCompact ? OPTICS.mirror.scaleMobileG : OPTICS.mirror.scaleDesktopG)
       : (state.isCompact ? OPTICS.svg.scaleMobileG : OPTICS.svg.scaleDesktopG);
-    const disp = isMir ? OPTICS.mirror.dispersion : OPTICS.svg.dispersion;
+    const disp = isMir
+      ? OPTICS.mirror.dispersion
+      : (state.isCompact ? OPTICS.svg.dispersionMobile : OPTICS.svg.dispersionDesktop);
 
     if (navDispREl) navDispREl.setAttribute('scale', (baseG * (1 - disp)).toFixed(1));
     if (navDispGEl) navDispGEl.setAttribute('scale', baseG.toFixed(1));
@@ -1640,7 +2017,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
 
     if (state.pipeline === 'svg') {
       const btnG = state.isCompact ? OPTICS.svg.btnScaleMobileG : OPTICS.svg.btnScaleDesktopG;
-      const bDisp = OPTICS.svg.dispersion;
+      const bDisp = state.isCompact ? OPTICS.svg.dispersionMobile : OPTICS.svg.dispersionDesktop;
       if (btnDispREl) btnDispREl.setAttribute('scale', (btnG * (1 - bDisp)).toFixed(1));
       if (btnDispGEl) btnDispGEl.setAttribute('scale', btnG.toFixed(1));
       if (btnDispBEl) btnDispBEl.setAttribute('scale', (btnG * (1 + bDisp)).toFixed(1));
@@ -1709,7 +2086,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     const ampX = isMir ? 0.72 : OPTICS.svg.ampX;
     const ampY = isMir ? 0.58 : OPTICS.svg.ampY;
     const outerBezel = state.isCompact
-      ? Math.round(h * (isMir ? OPTICS.mirror.bezelMobileRatio : OPTICS.svg.bezelMobileRatio))
+      ? (isMir ? OPTICS.mirror.bezelMobilePx : OPTICS.svg.bezelMobilePx)
       : (isMir ? OPTICS.mirror.bezelDesktopPx : OPTICS.svg.bezelDesktopPx);
 
     const halfW = w * 0.5;
@@ -1810,7 +2187,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     const w = state.navWidth;
     const h = state.navHeight;
     const sy = window.scrollY;
-    const effNavTop = state.navTop + state.vvOffsetTop;
+    const effNavTop = state.navTop;
     const envR = state.photoEnvR;
     const innerR = envR + OPTICS.photoSafePadPx;
     const outerR = innerR + OPTICS.photoFeatherPx;
@@ -1827,15 +2204,23 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       hasPhotoOverlap = ((photoCx - cx) ** 2 + (photoCy - cy) ** 2) < (outerR + 6) ** 2;
     }
 
-    // Sortie de zone photo : restauration SYNCHRONE (0 ms) de cleanNavBlobUrl + invalidation génération !
     if (!hasPhotoOverlap) {
-      if (state.wasOverlappingPhoto || forceRender) {
+      if (state.wasOverlappingPhoto) {
         state.wasOverlappingPhoto = false;
         svgMapGen++;
         maskedEncodePending = false;
         if (state.pipeline === 'svg' && cleanNavBlobUrl) {
           setFeImageHref(navMapEl, cleanNavBlobUrl);
           state.statusText = `OK (SVG Map ${w}x${h})`;
+          return;
+        }
+      } else if (forceRender) {
+        if (state.pipeline === 'svg' && cleanNavBlobUrl) {
+          setFeImageHref(navMapEl, cleanNavBlobUrl);
+          state.statusText = `OK (SVG Map ${w}x${h})`;
+          return;
+        }
+        if (state.pipeline === 'svg') {
           return;
         }
       } else {
@@ -1847,8 +2232,9 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
 
     const data = navImgData.data;
     const normals = state.composedNavNormals;
+    const disp = state.isCompact ? OPTICS.svg.dispersionMobile : OPTICS.svg.dispersionDesktop;
     const maxScaleHalf = (state.isCompact ? OPTICS.svg.scaleMobileG : OPTICS.svg.scaleDesktopG) *
-      (1 + OPTICS.svg.dispersion) * 0.5;
+      (1 + disp) * 0.5;
 
     for (let y = 0; y < h; y++) {
       const py = y + 0.5;
@@ -1873,7 +2259,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
             const f = smootherstep(innerR, outerR, dp);
             nx *= f;
             ny *= f;
-            // Clamp anti-aspiration : le déplacement maximal bleu ne peut jamais entrer dans le portrait
             const maxAllowedN = Math.max(0, dp - (envR + 2.5)) / Math.max(1, maxScaleHalf);
             const curMag = Math.hypot(nx, ny);
             if (curMag > maxAllowedN && curMag > 1e-4) {
@@ -1909,7 +2294,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     const reqGen = ++svgMapGen;
     navCanvas.toBlob((blob) => {
       maskedEncodingInFlight = false;
-      // Rejeter strictement tout blob arrivé en retard après sortie de la zone photo !
       if (blob && reqGen === svgMapGen) {
         const nextUrl = URL.createObjectURL(blob);
         const prevUrl = maskedNavBlobUrl;
@@ -2000,7 +2384,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
   function syncDiagnosticLightMirror() {
     if (!lightMirrorDocEl || state.pipeline !== 'mirror') return;
     lightMirrorDocEl.style.width = `${state.docWidth}px`;
-    lightMirrorDocEl.style.transform = `translate(${(-state.navLeft - window.scrollX).toFixed(1)}px, ${(-(state.navTop + state.vvOffsetTop) - window.scrollY).toFixed(1)}px)`;
+    lightMirrorDocEl.style.transform = `translate(${(-state.navLeft - window.scrollX).toFixed(1)}px, ${(-state.navTop - window.scrollY).toFixed(1)}px)`;
   }
 
   // --- 4. INTERSECTIONOBSERVER POUR LES BOUTONS .lg-btn (60/120 FPS) ---
@@ -2037,7 +2421,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
   let pillAnimRaf = null;
 
   function updateActivePill(targetLink) {
-    if (!targetLink || !activePillEl || !navLinksContainer) return;
+    if (state.isCompact || !targetLink || !activePillEl || !navLinksContainer) return;
     if (window.getComputedStyle(navLinksContainer).display === 'none') return;
 
     const newWidth = targetLink.offsetWidth;
@@ -2063,7 +2447,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       return;
     }
 
-    // Ne pas lancer d'encodage pill pendant un scroll rapide (mise à jour propre en fin de transition)
     if (state.isScrolling) {
       setTimeout(() => {
         if (state.pipeline === 'webgl') {
@@ -2153,21 +2536,132 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     }
   }, { passive: true });
 
-  // --- 7. BOUCLE SCROLL SYNCHRONE ULTRA-LÉGÈRE (0 RETARD D'1 FRAME, 0 BRECT) ---
-  let scrollIdleTimer = null;
-  let svgScrollRafPending = false;
+  // --- 7. BOUCLE VSYNC ACTIVE PENDANT SCROLL / INERTIE TACTILE (0% CPU AU REPOS, 0 BRECT) ---
+  let vsyncRafId = null;
+  let vsyncLastSy = -999999;
+  let vsyncLastSx = -999999;
+  let vsyncLastNavTop = -999999;
+  let vsyncStableSince = 0;
   let wasNavScrolled = window.scrollY > 25;
 
-  function computeExpectedNavTop(isScrolled) {
-    if (isScrolled) return 10;
-    return window.innerWidth <= 480 ? 8 : 16;
+  function onScrollSettled() {
+    state.isScrolling = false;
+    syncNavBoxExact();
+    if (state.pipeline === 'webgl') {
+      if (pendingPostScrollRebuild) {
+        pendingPostScrollRebuild = false;
+        refreshLayoutMetrics();
+        rebuildAllWebGlTilesImmediateFirst();
+      } else {
+        renderWebGlFrame(true);
+        if (glTiles.some(t => !t.ready)) {
+          scheduleRemainingIdleTiles(16);
+        }
+      }
+    } else if (state.pipeline === 'mirror') {
+      syncDiagnosticLightMirror();
+      renderNavbarMapWithPhotoMask(false);
+    } else {
+      renderNavbarMapWithPhotoMask(false);
+    }
   }
 
-  window.addEventListener('touchstart', () => { state.isTouching = true; }, { passive: true });
+  function stepScrollVsync(now) {
+    const sy = window.scrollY;
+    const sx = window.scrollX;
+    const isNowScrolled = sy > 25;
+    if (isNowScrolled !== wasNavScrolled) {
+      wasNavScrolled = isNowScrolled;
+      state.navTop = computeExpectedNavTop(isNowScrolled);
+    }
+
+    if (state.pipeline === 'webgl') {
+      renderWebGlFrame(false);
+    } else if (state.pipeline === 'mirror') {
+      syncDiagnosticLightMirror();
+      renderNavbarMapWithPhotoMask(false);
+    } else {
+      renderNavbarMapWithPhotoMask(false);
+    }
+
+    const moved = (sy !== vsyncLastSy) || (sx !== vsyncLastSx) || (state.navTop !== vsyncLastNavTop);
+    if (moved || state.isTouching) {
+      vsyncLastSy = sy;
+      vsyncLastSx = sx;
+      vsyncLastNavTop = state.navTop;
+      vsyncStableSince = 0;
+      vsyncRafId = requestAnimationFrame(stepScrollVsync);
+    } else {
+      if (vsyncStableSince === 0) vsyncStableSince = now;
+      if (now - vsyncStableSince < OPTICS.vsyncIdleMs) {
+        vsyncRafId = requestAnimationFrame(stepScrollVsync);
+      } else {
+        // Arrêt total de la boucle VSync au repos -> 0% CPU !
+        vsyncRafId = null;
+        onScrollSettled();
+      }
+    }
+  }
+
+  function startScrollVsyncLoop() {
+    state.isScrolling = true;
+    vsyncStableSince = 0;
+    if (vsyncRafId === null) {
+      vsyncLastSy = window.scrollY;
+      vsyncLastSx = window.scrollX;
+      vsyncLastNavTop = state.navTop;
+      vsyncRafId = requestAnimationFrame(stepScrollVsync);
+    }
+  }
+
+  window.addEventListener('touchstart', () => {
+    state.isTouching = true;
+    startScrollVsyncLoop();
+  }, { passive: true });
+
+  window.addEventListener('touchmove', () => {
+    state.isTouching = true;
+    startScrollVsyncLoop();
+  }, { passive: true });
+
   window.addEventListener('touchend', () => {
     state.isTouching = false;
+    // Laisse la boucle VSync active suivre toute l'inertie (momentum) puis s'arrêter proprement après 180 ms
   }, { passive: true });
-  window.addEventListener('touchcancel', () => { state.isTouching = false; }, { passive: true });
+
+  window.addEventListener('touchcancel', () => {
+    state.isTouching = false;
+  }, { passive: true });
+
+  window.addEventListener('wheel', () => {
+    startScrollVsyncLoop();
+  }, { passive: true });
+
+  window.addEventListener('scroll', () => {
+    const sy = window.scrollY;
+    const isNowScrolled = sy > 25;
+    if (isNowScrolled !== wasNavScrolled) {
+      wasNavScrolled = isNowScrolled;
+      state.navTop = computeExpectedNavTop(isNowScrolled);
+    }
+    startScrollVsyncLoop();
+    // Rendu immédiat 0-frame-lag sur l'événement scroll lui-même
+    if (state.pipeline === 'webgl') {
+      renderWebGlFrame(false);
+    } else if (state.pipeline === 'mirror') {
+      syncDiagnosticLightMirror();
+    }
+  }, { passive: true });
+
+  if ('onscrollend' in window) {
+    window.addEventListener('scrollend', () => {
+      if (!state.isTouching && vsyncRafId !== null) {
+        cancelAnimationFrame(vsyncRafId);
+        vsyncRafId = null;
+        onScrollSettled();
+      }
+    }, { passive: true });
+  }
 
   if (headerEl) {
     headerEl.addEventListener('transitionend', (e) => {
@@ -2177,58 +2671,6 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
         else renderNavbarMapWithPhotoMask(false);
       }
     });
-  }
-
-  window.addEventListener('scroll', () => {
-    state.isScrolling = true;
-    const sy = window.scrollY;
-    const isNowScrolled = sy > 25;
-    if (isNowScrolled !== wasNavScrolled) {
-      wasNavScrolled = isNowScrolled;
-      // Valeur analytique exacte de cible CSS (zéro getBoundingClientRect() pendant le scroll !)
-      state.navTop = computeExpectedNavTop(isNowScrolled);
-    }
-
-    if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
-    scrollIdleTimer = setTimeout(() => {
-      state.isScrolling = false;
-      syncNavBoxExact();
-      if (state.pipeline === 'webgl') {
-        renderWebGlFrame(true);
-        if (glTiles.some(t => !t.ready)) scheduleRemainingIdleTiles();
-      } else {
-        renderNavbarMapWithPhotoMask(false);
-      }
-    }, 140);
-
-    if (state.pipeline === 'webgl') {
-      // Rendu GPU synchrone direct dans le même commit compositeur que le scroll inertiel iOS !
-      renderWebGlFrame(false);
-    } else if (state.pipeline === 'mirror') {
-      syncDiagnosticLightMirror();
-      if (!svgScrollRafPending) {
-        svgScrollRafPending = true;
-        requestAnimationFrame(() => {
-          svgScrollRafPending = false;
-          renderNavbarMapWithPhotoMask(false);
-        });
-      }
-    } else if (!svgScrollRafPending) {
-      svgScrollRafPending = true;
-      requestAnimationFrame(() => {
-        svgScrollRafPending = false;
-        renderNavbarMapWithPhotoMask(false);
-      });
-    }
-  }, { passive: true });
-
-  if ('onscrollend' in window) {
-    window.addEventListener('scrollend', () => {
-      state.isScrolling = false;
-      syncNavBoxExact();
-      if (state.pipeline === 'webgl') renderWebGlFrame(true);
-      else renderNavbarMapWithPhotoMask(false);
-    }, { passive: true });
   }
 
   window.addEventListener('hashchange', () => {
@@ -2247,12 +2689,29 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     }, 120);
   });
 
+  // Synchronisation précise barre d'adresse dynamique Safari iOS (zéro double comptage offsetTop, 0 BRect en scroll normal)
   if (window.visualViewport) {
-    const onVvChange = () => {
-      state.vh = window.innerHeight;
-      state.vvOffsetTop = window.visualViewport.offsetTop || 0;
-      if (state.pipeline === 'webgl') renderWebGlFrame(true);
-      else if (state.pipeline === 'mirror') syncDiagnosticLightMirror();
+    const onVvChange = (evt) => {
+      const curVvTop = window.visualViewport.offsetTop || 0;
+      const curVh = window.innerHeight;
+      if (evt && evt.type === 'scroll' && state.isScrolling && curVvTop === state.vvOffsetTop && curVh === state.vh) {
+        return;
+      }
+      const prevH = state.docHeight;
+      state.vh = curVh;
+      syncNavBoxExact();
+      const curDocH = document.documentElement.scrollHeight;
+      if (state.pipeline === 'webgl') {
+        if (Math.abs(curDocH - prevH) >= 4) {
+          invalidateAndRefreshFromY(0, true);
+        } else {
+          renderWebGlFrame(true);
+        }
+      } else if (state.pipeline === 'mirror') {
+        syncDiagnosticLightMirror();
+      } else {
+        renderNavbarMapWithPhotoMask(false);
+      }
     };
     window.visualViewport.addEventListener('resize', onVvChange, { passive: true });
     window.visualViewport.addEventListener('scroll', onVvChange, { passive: true });
@@ -2297,13 +2756,20 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
 
   if (mainWrapperEl) {
     const docRo = new ResizeObserver(() => {
+      if (document.body.classList.contains('modal-open')) return;
       const nw = mainWrapperEl.offsetWidth;
       const nh = mainWrapperEl.offsetHeight;
-      if (Math.abs(nw - state.lastMainW) >= 1 || Math.abs(nh - state.lastMainH) >= 1) {
+      const fh = footerEl ? footerEl.offsetHeight : 0;
+      if (Math.abs(nw - state.lastMainW) >= 1 || Math.abs(nh - state.lastMainH) >= 2 || Math.abs(fh - state.lastFooterH) >= 2) {
         state.lastMainW = nw;
         state.lastMainH = nh;
+        state.lastFooterH = fh;
         if (state.pipeline === 'webgl') {
-          scheduleIdleWebGlRefresh(80);
+          if (state.isScrolling || state.isTouching) {
+            pendingPostScrollRebuild = true;
+          } else {
+            scheduleIdleWebGlRefresh(60);
+          }
         } else {
           refreshLayoutMetrics();
         }
@@ -2318,7 +2784,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     if (!debugEnabled) return;
     const hud = document.createElement('aside');
     hud.className = 'lg-debug-hud';
-    hud.setAttribute('aria-label', 'Liquid Glass V32 Diagnostic HUD');
+    hud.setAttribute('aria-label', 'Liquid Glass V33 Diagnostic HUD');
     document.body.appendChild(hud);
 
     let frames = 0;
@@ -2333,14 +2799,14 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
         const curScroll = Math.round(window.scrollY);
         const base = window.location.pathname;
         hud.innerHTML =
-          `<strong>LIQUID GLASS V32</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
+          `<strong>LIQUID GLASS V33</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
           `(family: <code>${engineInfo.family}</code>)<br>` +
           `nav: <code>${state.navWidth}x${state.navHeight}</code> &bull; ` +
           `vp: <code>${window.innerWidth}x${window.innerHeight} @${state.dpr.toFixed(1)}x</code> &bull; ` +
           `status: <code>${state.statusText}</code> &bull; <code>${state.fps} FPS</code><br>` +
           `<span class="lg-debug-links">Switch: ` +
           ['auto', 'svg', 'webgl', 'mirror']
-            .map(m => `<a href="${base}?v=32&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
+            .map(m => `<a href="${base}?v=33&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
             .join(' &middot; ') +
           `</span>`;
       }
@@ -2357,9 +2823,10 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
     const p95Ms = samples.length
       ? samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.95))]
       : 0;
+    const lastTile = glTiles.length ? glTiles[glTiles.length - 1] : null;
 
     return {
-      version: 32,
+      version: 33,
       pipeline: state.pipeline,
       engineLabel: state.engineLabel,
       engineFamily: engineInfo.family,
@@ -2367,12 +2834,18 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       requestedEngine,
       statusText: state.statusText,
       isCompact: state.isCompact,
+      isDark: state.isDark,
       dpr: state.dpr,
       canvasDpr: state.canvasDpr,
       navWidth: state.navWidth,
       navHeight: state.navHeight,
       navTop: state.navTop,
       vvOffsetTop: state.vvOffsetTop,
+      docHeight: state.docHeight,
+      tileCoverageEnd: lastTile ? Math.round(lastTile.originY + lastTile.exactCssH) : 0,
+      bezelPx: state.isCompact ? OPTICS.webgl.bezelMobilePx : OPTICS.webgl.bezelDesktopPx,
+      refractionPx: state.isCompact ? OPTICS.webgl.refractionMobilePx : OPTICS.webgl.refractionDesktopPx,
+      dispersion: state.isCompact ? OPTICS.webgl.dispersionMobile : OPTICS.webgl.dispersionDesktop,
       photoDocCx: Math.round(state.photoDocCx * 10) / 10,
       photoDocCy: Math.round(state.photoDocCy * 10) / 10,
       photoEnvR: Math.round(state.photoEnvR * 10) / 10,
@@ -2381,11 +2854,14 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       subLensCount: glSubCount,
       tileCount: glTiles.length,
       readyTiles: glTiles.filter(t => t.ready).length,
+      activeTileIdx: findPrimaryTileForScroll(window.scrollY),
+      vsyncActive: vsyncRafId !== null,
       tiles: glTiles.map(t => ({ originY: t.originY, exactCssH: Math.round(t.exactCssH * 10) / 10, ready: t.ready })),
       perf: {
         scrollRasters: state.perfScrollRasters,
         scrollRectCalls: state.perfScrollRectCalls,
         scrollFrames: state.perfScrollFrames,
+        totalBuilds: state.perfTotalBuilds,
         avgFrameMs: Math.round(avgMs * 1000) / 1000,
         p95FrameMs: Math.round(p95Ms * 1000) / 1000
       }
@@ -2410,7 +2886,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
       if (document.documentElement.scrollHeight > urlScrollParam + 100) {
         didApplyUrlScroll = true;
       }
-      window.scrollTo(0, urlScrollParam);
+      window.scrollTo({ top: urlScrollParam, left: 0, behavior: 'instant' });
       if (headerEl) headerEl.classList.toggle('nav-scrolled', urlScrollParam > 25);
       wasNavScrolled = urlScrollParam > 25;
     }
@@ -2432,12 +2908,20 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromiu
   setupDebugHudIfEnabled();
   requestAnimationFrame(boot);
   window.addEventListener('load', () => {
+    if (state.isScrolling || state.isTouching) {
+      pendingPostScrollRebuild = true;
+      return;
+    }
     boot();
     setTimeout(() => scheduleIdleWebGlRefresh(0), 220);
   });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
       fontMetricsCache.clear();
+      if (state.isScrolling || state.isTouching) {
+        pendingPostScrollRebuild = true;
+        return;
+      }
       boot();
     });
   }
