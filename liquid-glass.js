@@ -1,32 +1,35 @@
 /*
 ================================================================================
-MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V31 — BLINK SVG & GPU WEBGL SNELL 3D
+MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V32 — PRÉCISION SOUS-PIXEL & MULTI-TUILES 60/120 FPS
 --------------------------------------------------------------------------------
-Résolution définitive sur Vrai Safari (macOS / iOS WebKit), Firefox (Gecko) et
-Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
+Architecture multi-moteurs (Vrai Safari macOS/iOS, WebKit @3x, Firefox & Chromium) :
 
-1. Routage strict sans faux positif (`isTrueBlinkEngine()`) :
-   - `BLINK_SVG` (`svg`) : activé EXCLUSIVEMENT sur Blink réel (Chrome, Brave,
-     Opera, Edge Desktop & Android, 320px–4K) via `backdrop-filter: url(#...)`.
-   - `WEBGL_GPU` (`webgl`) : activé PAR DÉFAUT sur 100% des navigateurs WebKit
-     (Safari macOS, Safari iOS, Chrome/Brave/Firefox/Edge sur iOS) ET 100% des
-     navigateurs Gecko (Firefox Desktop & Android). Contourne intégralement les
-     bugs `com.apple.WebKit.GPU` (`blob:` dans `<feImage>`, `ShadowRoot`,
-     `filterUnits`, `contain: strict` et fragments `#hash`).
+1. Alignement spatial au sous-pixel (|deltaY| <= 0.5 px de scrollY = 0 au footer) :
+   - Compensation analytique des transforms transitoires `ScrollReveal` (`[data-sr-id]`,
+     sans rejet des noeuds `opacity: 0`) et de `position: sticky` (`.pfe-visual`).
+   - Typographie Canvas 2D `textBaseline = 'alphabetic'` alignée via `measureText()`
+     (`fontBoundingBoxAscent` / `fontBoundingBoxDescent`) sur `Range.getClientRects()`.
+   - Dimensions UV exactes `(physW / glTexScale, physH / glTexScale)` sans dérive Y.
+   - Synchronisation exacte `navTop` (`16px -> 10px` / `8px -> 10px`), `transitionend`,
+     `visualViewport.offsetTop` (Safari iOS) et `ResizeObserver` sur `<main>` & `<footer>`.
 
-2. Noyau GPU WebGL2 / WebGL1 « True Optical Refraction » :
-   - Fragment Shader GLSL : SDF `sdRoundedBox` Inigo Quilez + profil convexe C2
-     + réfraction vectorielle 3D de Snell-Descartes + dispersion chromatique
-     prismatique 5 bandes spectrales + 12 micro-lentilles internes en uniforms
-     GPU temps réel (`#navActivePill` à 60/120 FPS sans encodage PNG) + masque
-     analytique `.profile-img` + spéculaire de Fresnel (Schlick).
-   - Rasterizer Backdrop Canvas 2D Retina Taint-Free à bande glissante : peint
-     la géométrie exacte du DOM visible (`TreeWalker` + `Range.getClientRects()`
-     au sous-pixel près, cartes, boutons, dégradés, icônes Unicons et images
-     CORS-safe) à résolution Retina `2x`, avec scroll 100% GPU par décalage d'UV.
+2. Blindage absolu du portrait `.profile-img` (WEBGL_GPU & BLINK_SVG) :
+   - Géométrie de repos mesurée sur `.image-wrapper` (compensée de `ScrollReveal`
+     `+26px` horizontal et de l'enveloppe verticale `subtleFloat` `0..-8px`).
+   - Zéro réfraction, zéro aberration chromatique et fenêtre transparente live DOM
+     sans couture sur le visage ; clamp anti-aspiration des rayons adjacents ;
+     restauration synchrone instantanée (`0 ms`, `cleanNavBlobUrl` + `svgMapGen`)
+     à 100 % hors zone photo.
 
-3. Diagnostic & Comparaison à la demande :
-   `?lg_engine=auto|svg|webgl|mirror&lg_debug=1`
+3. Fluidité native 60/120 FPS (Mobile & Desktop — 0 re-rasterisation pendant le scroll) :
+   - Architecture GPU Multi-Tuiles pré-rasterisées (`uTile0`, `uTile1`, `uTile2`)
+     couvrant 100 % du document en VRAM avec tuiles d'arrière-plan construites en idle.
+   - Boucle `scroll` synchrone sans retard d'1 frame, uniforms dirty-flagged,
+     DPR mobile plafonné à `2.0x`, `0` appel `getBoundingClientRect()` pendant le scroll,
+     et mise à jour locale `texSubImage2D` de `.typed-line` uniquement sous la navbar.
+
+4. Blindage Production GitHub Pages :
+   - Garde-fou CORS `isImageCorsSafeForCanvas()` + auto-guérison `SecurityError`.
 ================================================================================
 */
 (() => {
@@ -51,11 +54,13 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     webgl: {
       bezelDesktopPx: 17.5,
       bezelMobileRatio: 0.25,      // ~13px sur barre mobile 52px (couloir central net 26px)
-      refractionDesktopPx: 30.0,   // Hauteur optique plano-convexe H (monotone dy_s/dy >= 0.30 > 0)
-      refractionMobilePx: 21.0,
-      dispersion: 0.52,            // Dispersion prismatique RVB 5 bandes franche aux biseaux
-      bandHeightCss: 2600,         // Fenêtre Retina glissante (scroll 100% GPU sans re-paint)
-      bandMarginCss: 200
+      refractionDesktopPx: 29.0,   // Hauteur optique plano-convexe C2 strictement monotone
+      refractionMobilePx: 20.5,
+      dispersion: 0.50,            // Dispersion prismatique RVB 5 bandes douce et nette
+      tileSpanDesktopCss: 3600,    // 2 à 3 tuiles couvrent 100 % du portfolio en VRAM
+      tileSpanMobileCss: 4400,
+      tileOverlapCss: 80,          // Marge de recouvrement inter-tuiles sans couture
+      topOverscrollCss: 360        // Marge négative pour le rebond élastique Safari iOS
     },
     // Pipeline C : LIGHT_MIRROR (branche diagnostic ?lg_engine=mirror)
     mirror: {
@@ -76,8 +81,10 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       mobileActionBezelPx: 6.5,
       mobileActionStrength: 0.76
     },
-    photoFeatherPx: 22,
-    photoInnerMarginPx: 4,
+    // Blindage portrait .profile-img (couvre bordure 3px + enveloppe subtleFloat 8px + tampon anti-aspiration)
+    photoFloatAmpPx: 8,
+    photoSafePadPx: 9,
+    photoFeatherPx: 30,
     lightLerp: 0.16
   };
 
@@ -132,11 +139,11 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     return engineInfo.isTrueBlink ? 'svg' : 'webgl';
   }
 
-  let activePipeline = resolveInitialPipeline();
+  const activePipeline = resolveInitialPipeline();
   document.documentElement.setAttribute('data-lg-pipeline', activePipeline);
   document.body.classList.remove('lg-safari-engine');
 
-  // --- 2. RÉFÉRENCES DOM & ÉTAT GÉOMÉTRIQUE CACHÉ ---
+  // --- 2. RÉFÉRENCES DOM & ÉTAT GÉOMÉTRIQUE CACHÉ (ZÉRO THRASHING AU SCROLL) ---
   const headerEl = document.getElementById('header');
   const navbarEl = document.getElementById('liquidNavbar');
   const navMapEl = document.getElementById('lg-navbar-map');
@@ -150,6 +157,10 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
   const navLinksContainer = document.getElementById('navLinks');
   const activePillEl = document.getElementById('navActivePill');
   const profileImgEl = document.querySelector('.profile-img');
+  const imageWrapperEl = profileImgEl ? (profileImgEl.closest('.image-wrapper') || profileImgEl) : null;
+  const typedLineEl = document.querySelector('.typed-line');
+  const pfeVisualEl = document.querySelector('.pfe-visual');
+  const pfeGridEl = pfeVisualEl ? pfeVisualEl.closest('.pfe-grid') : null;
   const mainWrapperEl = document.querySelector('main.wrapper');
   const footerEl = document.querySelector('footer');
 
@@ -168,18 +179,28 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     engineLabel: activePipeline === 'svg' ? 'BLINK_SVG' : (activePipeline === 'webgl' ? 'WEBGL_GPU' : 'LIGHT_MIRROR'),
     statusText: 'INIT',
     isCompact: window.innerWidth <= 1020,
+    isDark: document.body.classList.contains('dark'),
     dpr: Math.min(3, window.devicePixelRatio || 1),
+    canvasDpr: 2,
     navWidth: 0,
     navHeight: 0,
     navLeft: 0,
     navTop: 16,
+    vvOffsetTop: 0,
     docWidth: document.documentElement.clientWidth,
     docHeight: document.documentElement.scrollHeight,
+    lastMainW: 0,
+    lastMainH: 0,
     vh: window.innerHeight,
+    // Géométrie de repos exacte du portrait (enveloppe complète incluant subtleFloat 0..-8px)
     photoDocCx: 0,
     photoDocCy: 0,
-    photoR: 0,
+    photoEnvR: 0,
     wasOverlappingPhoto: false,
+    typedDocTop: -9999,
+    typedDocBottom: -9999,
+    isScrolling: false,
+    isTouching: false,
     staticNavNormals: null,
     composedNavNormals: null,
     mouseX: window.innerWidth * 0.5,
@@ -189,12 +210,17 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     lightRaf: null,
     lastBtnKey: '',
     activeBtnCount: 0,
-    fps: 60
+    fps: 60,
+    // Télémétrie performance temps réel (Test #3)
+    perfScrollRasters: 0,
+    perfScrollRectCalls: 0,
+    perfScrollFrames: 0,
+    perfScrollSamplesMs: []
   };
 
-  // --- 3. OUTILS SDF & GÉNÉRATEUR DE NORMAL MAPS (POUR BLINK_SVG & LIGHT_MIRROR) ---
+  // --- 3. OUTILS GÉOMÉTRIQUES, COMPENSATION SCROLLREVEAL & GARDE-FOU CORS ---
   function smootherstep(edge0, edge1, x) {
-    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
     return t * t * t * (t * (t * 6 - 15) + 10);
   }
 
@@ -227,45 +253,154 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     };
   }
 
-  function refreshLayoutMetrics() {
-    state.isCompact = window.innerWidth <= 1020;
-    state.dpr = Math.min(3, window.devicePixelRatio || 1);
-    state.docWidth = document.documentElement.clientWidth;
-    state.docHeight = Math.max(state.vh, document.documentElement.scrollHeight);
-    state.vh = window.innerHeight;
+  function parseCssMatrixTranslation(transformStr) {
+    if (!transformStr || transformStr === 'none') return { tx: 0, ty: 0 };
+    if (typeof DOMMatrixReadOnly === 'function') {
+      try {
+        const m = new DOMMatrixReadOnly(transformStr);
+        return { tx: m.m41 || 0, ty: m.m42 || 0 };
+      } catch (_) { /* fallback regex */ }
+    }
+    const m3d = transformStr.match(/matrix3d\(([^)]+)\)/);
+    if (m3d) {
+      const p = m3d[1].split(',');
+      return { tx: parseFloat(p[12]) || 0, ty: parseFloat(p[13]) || 0 };
+    }
+    const m2d = transformStr.match(/matrix\(([^)]+)\)/);
+    if (m2d) {
+      const p = m2d[1].split(',');
+      return { tx: parseFloat(p[4]) || 0, ty: parseFloat(p[5]) || 0 };
+    }
+    return { tx: 0, ty: 0 };
+  }
 
-    const sy = window.scrollY;
+  function isScrollRevealManaged(el) {
+    if (!el || el.nodeType !== 1) return false;
+    return el.hasAttribute('data-sr-id') || !!el.closest('[data-sr-id]');
+  }
+
+  // Calcule l'offset transitoire (ScrollReveal + subtleFloat + sticky .pfe-visual) à soustraire
+  function getTransientOffset(el, cacheMap, stickyPfeShiftY) {
+    if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) {
+      return { tx: 0, ty: 0 };
+    }
+    if (cacheMap && cacheMap.has(el)) return cacheMap.get(el);
+
+    const parentOff = el.parentElement && el !== mainWrapperEl && el !== footerEl
+      ? getTransientOffset(el.parentElement, cacheMap, stickyPfeShiftY)
+      : { tx: 0, ty: 0 };
+
+    let tx = parentOff.tx;
+    let ty = parentOff.ty;
+
+    if (el.hasAttribute('data-sr-id') || el === profileImgEl) {
+      const tf = window.getComputedStyle(el).transform;
+      if (tf && tf !== 'none') {
+        const d = parseCssMatrixTranslation(tf);
+        tx += d.tx;
+        ty += d.ty;
+      }
+    }
+
+    // Si .pfe-visual est en position: sticky (Desktop > 1080px), on le positionne à son point exact de décrochage bas
+    if (el === pfeVisualEl && stickyPfeShiftY) {
+      ty -= stickyPfeShiftY;
+    }
+
+    const res = (tx === parentOff.tx && ty === parentOff.ty) ? parentOff : { tx, ty };
+    if (cacheMap) cacheMap.set(el, res);
+    return res;
+  }
+
+  // Garde-fou strict Anti-Tainting CORS pour GitHub Pages & local
+  const taintedImgBlacklist = new WeakSet();
+
+  function isImageCorsSafeForCanvas(imgEl) {
+    if (!imgEl || !imgEl.complete || imgEl.naturalWidth <= 0) return false;
+    if (taintedImgBlacklist.has(imgEl)) return false;
+    const rawSrc = imgEl.currentSrc || imgEl.getAttribute('src') || '';
+    if (!rawSrc) return false;
+    if (rawSrc.startsWith('data:') || rawSrc.startsWith('blob:')) return true;
+    try {
+      const resolved = new URL(rawSrc, window.location.href);
+      if (resolved.origin === window.location.origin) return true;
+      const co = imgEl.crossOrigin;
+      return co === 'anonymous' || co === 'use-credentials';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function syncNavBoxExact() {
     const navRect = navbarEl.getBoundingClientRect();
     state.navWidth = Math.max(120, Math.round(navRect.width || 1060));
     state.navHeight = Math.max(44, Math.round(navRect.height || 68));
     state.navLeft = navRect.left;
     state.navTop = navRect.top;
+    state.vvOffsetTop = window.visualViewport ? (window.visualViewport.offsetTop || 0) : 0;
+  }
 
-    if (profileImgEl) {
-      const pRect = profileImgEl.getBoundingClientRect();
-      if (pRect.width > 10 && pRect.height > 10) {
-        state.photoDocCx = pRect.left + pRect.width * 0.5;
-        state.photoDocCy = pRect.top + sy + pRect.height * 0.5;
-        state.photoR = Math.max(pRect.width, pRect.height) * 0.5;
+  function refreshLayoutMetrics() {
+    state.isCompact = window.innerWidth <= 1020;
+    state.isDark = document.body.classList.contains('dark');
+    state.dpr = Math.min(3, window.devicePixelRatio || 1);
+    state.canvasDpr = (state.isCompact || coarsePointerQuery.matches)
+      ? Math.min(2.0, state.dpr)
+      : state.dpr;
+    state.docWidth = document.documentElement.clientWidth;
+    state.vh = window.innerHeight;
+    state.docHeight = Math.max(state.vh, document.documentElement.scrollHeight);
+
+    if (mainWrapperEl) {
+      state.lastMainW = mainWrapperEl.offsetWidth;
+      state.lastMainH = mainWrapperEl.offsetHeight;
+    }
+
+    syncNavBoxExact();
+
+    const sy = window.scrollY;
+    const sx = window.scrollX;
+
+    // Géométrie de repos exacte de .profile-img via .image-wrapper (0px d'erreur ScrollReveal ou subtleFloat)
+    if (imageWrapperEl) {
+      const wr = imageWrapperEl.getBoundingClientRect();
+      if (wr.width > 10 && wr.height > 10) {
+        const srOff = getTransientOffset(imageWrapperEl, null, 0);
+        const restLeft = (wr.left - srOff.tx) + sx;
+        const restTop = (wr.top - srOff.ty) + sy;
+        const baseR = Math.max(wr.width, wr.height) * 0.5;
+        const halfFloat = reducedMotionQuery.matches ? 0 : OPTICS.photoFloatAmpPx * 0.5;
+        state.photoDocCx = restLeft + wr.width * 0.5;
+        // Centre décalé de -4px avec rayon +4px pour englober 100% de l'oscillation subtleFloat [0..-8px]
+        state.photoDocCy = restTop + wr.height * 0.5 - halfFloat;
+        state.photoEnvR = baseR + halfFloat;
       } else {
-        state.photoR = 0;
+        state.photoEnvR = 0;
       }
+    }
+
+    if (typedLineEl) {
+      const tr = typedLineEl.getBoundingClientRect();
+      const tOff = getTransientOffset(typedLineEl, null, 0);
+      state.typedDocTop = (tr.top - tOff.ty) + sy;
+      state.typedDocBottom = state.typedDocTop + tr.height;
     }
   }
 
-  function measureSubButtonRect(el) {
+  function measureSubButtonRect(el, refNavRect) {
     if (!el) return null;
     const st = window.getComputedStyle(el);
     if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
       return null;
     }
+    const nRect = refNavRect || navbarEl.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return null;
     const halfW = r.width * 0.5;
     const halfH = r.height * 0.5;
     return {
-      cx: (r.left - state.navLeft) + halfW,
-      cy: (r.top - state.navTop) + halfH,
+      cx: (r.left - nRect.left) + halfW,
+      cy: (r.top - nRect.top) + halfH,
       halfW,
       halfH,
       radius: Math.min(halfW, halfH)
@@ -273,22 +408,28 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
   }
 
   // ============================================================================
-  // PIPELINE B (DÉFAUT SAFARI macOS/iOS & FIREFOX) : MOTEUR GPU WEBGL SNELL 3D
+  // PIPELINE B (DÉFAUT SAFARI macOS/iOS & FIREFOX) : GPU WEBGL SNELL 3D MULTI-TUILES
   // ============================================================================
+  const MAX_TILES = 3;
   let glCanvas = null;
   let gl = null;
   let glProgram = null;
-  let glBackdropTex = null;
   let glUniforms = null;
-  let glBackdropCanvas = null;
   let glMaxTexSize = 4096;
-  let glTexScale = 2.0;
-  let glBandOriginY = 0;
-  let glBandCssW = 1280;
-  let glBandCssH = 2400;
-  let glRasterTimer = null;
-  let glSubRectsData = new Float32Array(12 * 4);
-  let glSubParamsData = new Float32Array(12 * 2);
+  let glTexScale = 1.5;
+  let glTileWidthCss = 1280;
+  let glTiles = []; // [{ tex, originY, spanCss, exactCssW, exactCssH, physW, physH, ready }]
+  let glTileSplit1 = 99999;
+  let glTileSplit2 = 99999;
+  let glSharedRasterCanvas = null;
+  let glSubStripCanvas = null;
+  let glIdleBuildTimer = null;
+  let glRebuildTimer = null;
+  let glStaticUniformsDirty = true;
+  let lastRenderedScrollY = -999999;
+  let lastRenderedNavTop = -999999;
+  const glSubRectsData = new Float32Array(12 * 4);
+  const glSubParamsData = new Float32Array(12 * 2);
   let glSubCount = 0;
 
   const GL_VERTEX_SRC = `
@@ -301,16 +442,23 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
   const GL_FRAGMENT_SRC = `
     precision highp float;
 
-    uniform sampler2D uBackdrop;
+    uniform sampler2D uTile0;
+    uniform sampler2D uTile1;
+    uniform sampler2D uTile2;
+    uniform int uTileCount;
+    uniform float uTileWidthCss;
+    uniform vec3 uTileOriginY;
+    uniform vec3 uTileHeightCss;
+    uniform vec2 uTileSplits;
+
     uniform vec2 uResolution;
     uniform float uDpr;
     uniform vec2 uNavOrigin;
     uniform vec2 uScrollPos;
-    uniform float uBandOriginY;
-    uniform vec2 uTexCssSize;
     uniform vec2 uMouseLocal;
     uniform float uHasFinePointer;
-    uniform vec3 uPhotoCircle;
+    uniform float uTouchShimmer;
+    uniform vec4 uPhotoCircle; // (cx, cy, envR, activeFlag)
     uniform float uBezelPx;
     uniform float uRefractionPx;
     uniform float uDispersion;
@@ -324,11 +472,13 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
     }
 
+    // Continuité C2 douce au raccord biseau <-> couloir central (zéro cassure de dérivée)
     float lensSlope(float inwardDist, float bezel) {
       if (inwardDist >= bezel) return 0.0;
       float w = clamp(1.0 - inwardDist / bezel, 0.0, 1.0);
-      float s = w * w * (3.0 - 2.0 * w);
-      return pow(s, 0.85);
+      float s3 = w * w * (3.0 - 2.0 * w);
+      float s5 = w * w * w * (w * (w * 6.0 - 15.0) + 10.0);
+      return mix(s5, pow(s3, 0.86), 0.45);
     }
 
     float capsuleDomeHeight(float inwardDist, float bezel) {
@@ -354,7 +504,6 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       return grad * slope;
     }
 
-    // Loi vectorielle 3D de Snell-Descartes à travers la hauteur locale z(d) du dôme plano-convexe
     vec2 snellOffset(vec3 N, float ior, float localHeightPx) {
       if (localHeightPx <= 0.001) return vec2(0.0);
       float eta = 1.0 / ior;
@@ -365,10 +514,24 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       return (T.xy / max(0.20, abs(T.z))) * localHeightPx;
     }
 
+    vec2 clampRayAwayFromPortrait(vec2 offset, float maxLen) {
+      float len = length(offset);
+      if (len <= maxLen || len <= 1e-4) return offset;
+      return offset * (maxLen / len);
+    }
+
     vec3 sampleBackdrop(vec2 pagePx) {
-      vec2 uv = vec2(pagePx.x / uTexCssSize.x, (pagePx.y - uBandOriginY) / uTexCssSize.y);
-      uv = clamp(uv, vec2(0.001), vec2(0.999));
-      return texture2D(uBackdrop, uv).rgb;
+      float xUv = clamp(pagePx.x / uTileWidthCss, 0.0008, 0.9992);
+      if (uTileCount >= 2 && pagePx.y >= uTileSplits.x) {
+        if (uTileCount >= 3 && pagePx.y >= uTileSplits.y) {
+          float yUv2 = clamp((pagePx.y - uTileOriginY.z) / uTileHeightCss.z, 0.0008, 0.9992);
+          return texture2D(uTile2, vec2(xUv, yUv2)).rgb;
+        }
+        float yUv1 = clamp((pagePx.y - uTileOriginY.y) / uTileHeightCss.y, 0.0008, 0.9992);
+        return texture2D(uTile1, vec2(xUv, yUv1)).rgb;
+      }
+      float yUv0 = clamp((pagePx.y - uTileOriginY.x) / uTileHeightCss.x, 0.0008, 0.9992);
+      return texture2D(uTile0, vec2(xUv, yUv0)).rgb;
     }
 
     void main() {
@@ -384,37 +547,54 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       float capBezel = min(uBezelPx, capR * 0.88);
       float domeZ = capsuleDomeHeight(-dist, capBezel);
 
-      // 1. Biseau périphérique principal de la capsule (monotone continu C2, Delta(0)=0, Delta(B)=0)
+      // 1. Biseau périphérique principal C2
       vec2 n2d = evalBezelNormal(cssPx, halfSize, halfSize, radius, uBezelPx) * vec2(0.92, 0.88);
       float outerMag = clamp(length(n2d) * 1.15, 0.0, 1.0);
 
-      // 2. Micro-lentilles internes (liens desktop, #navActivePill dynamique, boutons actions)
-      for (int i = 0; i < 12; i++) {
-        if (i >= uSubCount) break;
-        vec4 sr = uSubRects[i];
-        vec2 sp = uSubParams[i];
-        if (abs(cssPx.x - sr.x) <= sr.z && abs(cssPx.y - sr.y) <= sr.w) {
-          float subR = min(sr.z, sr.w);
-          vec2 subN = evalBezelNormal(cssPx, sr.xy, sr.zw, subR, sp.x);
-          n2d += subN * (sp.y * 0.36) * (1.0 - outerMag * 0.80);
+      // 2. Micro-lentilles internes court-circuitées si uSubCount == 0
+      if (uSubCount > 0) {
+        for (int i = 0; i < 12; i++) {
+          if (i >= uSubCount) break;
+          vec4 sr = uSubRects[i];
+          vec2 sp = uSubParams[i];
+          if (abs(cssPx.x - sr.x) <= sr.z && abs(cssPx.y - sr.y) <= sr.w) {
+            float subR = min(sr.z, sr.w);
+            vec2 subN = evalBezelNormal(cssPx, sr.xy, sr.zw, subR, sp.x);
+            n2d += subN * (sp.y * 0.35) * (1.0 - outerMag * 0.80);
+          }
         }
       }
       n2d = clamp(n2d, vec2(-0.92), vec2(0.92));
 
-      // 3. Masque circulaire d'atténuation portrait (.profile-img)
-      if (uPhotoCircle.z > 1.0) {
+      // 3. Blindage absolu du portrait .profile-img :
+      //    - Zéro réfraction sur toute l'enveloppe + bordure (innerR = envR + 9px)
+      //    - Fenêtre alpha transparente live DOM sur le portrait (zéro cisaillement subtleFloat)
+      //    - Clamp anti-aspiration empêchant tout rayon adjacent d'échantillonner dans le visage
+      float photoWindowAlpha = 1.0;
+      float maxPhotoRay = 9999.0;
+      if (uPhotoCircle.w > 0.5) {
         float dPhoto = length(cssPx - uPhotoCircle.xy);
-        float innerR = max(0.0, uPhotoCircle.z - 4.0);
-        float outerR = uPhotoCircle.z + 22.0;
+        float envR = uPhotoCircle.z;
+        float innerR = envR + 9.0;
+        float outerR = innerR + 30.0;
         float t = clamp((dPhoto - innerR) / max(1.0, outerR - innerR), 0.0, 1.0);
         float mask = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
         n2d *= mask;
+        photoWindowAlpha = smoothstep(envR + 1.0, envR + 8.5, dPhoto);
+        maxPhotoRay = max(0.0, dPhoto - (envR + 2.5));
+      }
+
+      float capsuleAlpha = 1.0 - smoothstep(-0.5, 0.5, dist);
+      float finalAlpha = capsuleAlpha * photoWindowAlpha;
+      if (finalAlpha <= 0.002) {
+        gl_FragColor = vec4(0.0);
+        return;
       }
 
       float nz = sqrt(max(0.06, 1.0 - dot(n2d, n2d)));
       vec3 N = normalize(vec3(n2d, nz));
 
-      // 4. Échantillonnage réfracté plano-convexe avec dispersion chromatique 5 bandes spectrales
+      // 4. Échantillonnage réfracté 5 bandes spectrales
       vec2 basePagePx = cssPx + uNavOrigin + uScrollPos;
       float localHeightPx = uRefractionPx * domeZ;
 
@@ -423,6 +603,14 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       vec2 oG = snellOffset(N, 1.52,                      localHeightPx);
       vec2 oC = snellOffset(N, 1.52 + 0.11 * uDispersion, localHeightPx);
       vec2 oB = snellOffset(N, 1.52 + 0.22 * uDispersion, localHeightPx);
+
+      if (maxPhotoRay < 200.0) {
+        oR = clampRayAwayFromPortrait(oR, maxPhotoRay);
+        oY = clampRayAwayFromPortrait(oY, maxPhotoRay);
+        oG = clampRayAwayFromPortrait(oG, maxPhotoRay);
+        oC = clampRayAwayFromPortrait(oC, maxPhotoRay);
+        oB = clampRayAwayFromPortrait(oB, maxPhotoRay);
+      }
 
       vec3 cR = sampleBackdrop(basePagePx + oR);
       vec3 cY = sampleBackdrop(basePagePx + oY);
@@ -436,29 +624,28 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
         cC.b * 0.35 + cB.b * 0.65
       );
 
-      // 5. Clarté cristalline centrale (0px blur) + rehaussement chromatique sur le biseau
+      // 5. Couloir central 100% fidèle (0 teinte redondante sur zone plate, la couche CSS .lg-mirror-tint s'en charge)
       float edgeEnergy = clamp(length(n2d) * 1.25, 0.0, 1.0);
       float luma = dot(refracted, vec3(0.299, 0.587, 0.114));
       refracted = mix(vec3(luma), refracted, 1.0 + edgeEnergy * mix(0.22, 0.30, uDarkMode));
 
       vec3 tint = mix(vec3(1.0, 1.0, 1.0), vec3(0.06, 0.09, 0.18), uDarkMode);
-      float tintStrength = mix(0.05, 0.14, uDarkMode);
-      vec3 col = mix(refracted, tint, tintStrength);
+      vec3 col = mix(refracted, tint, edgeEnergy * mix(0.06, 0.15, uDarkMode));
 
-      // 6. Réflexion de Fresnel (Schlick) + crête spéculaire + caustique saphir
+      // 6. Spéculaire de Fresnel (curseur sur desktop, modulation zénithale douce au scroll sur tactile)
       float fresnel = pow(1.0 - nz, 3.1);
-      float topSpec = smoothstep(0.0, 1.0, -n2d.y) * 0.34;
+      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.14 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
+      float topSpec = smoothstep(0.0, 1.0, -n2d.y) * 0.34 * touchWave;
       float botSpec = smoothstep(0.0, 1.0,  n2d.y) * 0.20;
       float mouseSpot = uHasFinePointer * exp(-length(cssPx - uMouseLocal) / 260.0) * edgeEnergy;
 
       vec3 specColor = mix(vec3(1.0), vec3(0.76, 0.84, 1.0), uDarkMode);
       vec3 botColor  = mix(vec3(0.23, 0.30, 0.84), vec3(0.38, 0.46, 1.0), uDarkMode);
 
-      col += specColor * (fresnel * mix(0.30, 0.22, uDarkMode) + topSpec * mix(0.40, 0.20, uDarkMode) + mouseSpot * 0.28);
+      col += specColor * (fresnel * mix(0.28, 0.22, uDarkMode) + topSpec * mix(0.38, 0.20, uDarkMode) + mouseSpot * 0.28);
       col += botColor  * (botSpec * mix(0.18, 0.28, uDarkMode));
 
-      float alpha = 1.0 - smoothstep(-0.5, 0.5, dist);
-      gl_FragColor = vec4(col, alpha);
+      gl_FragColor = vec4(col, finalAlpha);
     }
   `;
 
@@ -479,10 +666,11 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     glSubRectsData.fill(0);
     glSubParamsData.fill(0);
     let count = 0;
+    const navRect = navbarEl.getBoundingClientRect();
 
     const pushLens = (el, bezelPx, strength) => {
       if (count >= 12 || !el) return;
-      const box = measureSubButtonRect(el);
+      const box = measureSubButtonRect(el, navRect);
       if (!box) return;
       const b4 = count * 4;
       const b2 = count * 2;
@@ -512,6 +700,7 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     }
 
     glSubCount = count;
+    glStaticUniformsDirty = true;
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, radius) {
@@ -548,55 +737,80 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     return str;
   }
 
-  // Rasterizer Backdrop Canvas 2D Retina 100% Taint-Free (géométrie DOM exacte au sous-pixel)
-  function rasterizeWebGlBackdropBand(targetCenterScrollY) {
-    if (!gl || !glBackdropTex) return;
+  const fontMetricsCache = new Map();
 
-    const isDark = document.body.classList.contains('dark');
-    glTexScale = Math.min(2.0, Math.max(1.25, state.dpr));
-    const maxCssDim = Math.floor(glMaxTexSize / glTexScale);
-    glBandCssW = Math.min(maxCssDim, Math.max(320, state.docWidth));
-    glBandCssH = Math.min(maxCssDim, OPTICS.webgl.bandHeightCss);
+  function getExactFontMetrics(ctx, fontStr, fontSizePx) {
+    let fm = fontMetricsCache.get(fontStr);
+    if (fm) return fm;
+    const m = ctx.measureText('HgÉp');
+    const ascent = (typeof m.fontBoundingBoxAscent === 'number' && m.fontBoundingBoxAscent > 0)
+      ? m.fontBoundingBoxAscent
+      : ((typeof m.actualBoundingBoxAscent === 'number' && m.actualBoundingBoxAscent > 0)
+        ? m.actualBoundingBoxAscent
+        : fontSizePx * 0.78);
+    const descent = (typeof m.fontBoundingBoxDescent === 'number' && m.fontBoundingBoxDescent >= 0)
+      ? m.fontBoundingBoxDescent
+      : ((typeof m.actualBoundingBoxDescent === 'number' && m.actualBoundingBoxDescent >= 0)
+        ? m.actualBoundingBoxDescent
+        : fontSizePx * 0.22);
+    fm = { ascent, glyphBoxH: ascent + descent };
+    fontMetricsCache.set(fontStr, fm);
+    return fm;
+  }
 
-    // Permet un overscroll négatif iOS (-320px) tout en couvrant largement sous la navbar
-    glBandOriginY = Math.round(targetCenterScrollY - 520);
+  function computeStickyPfeShiftY() {
+    if (!pfeVisualEl || !pfeGridEl) return 0;
+    const st = window.getComputedStyle(pfeVisualEl);
+    if (st.position !== 'sticky') return 0;
+    const gr = pfeGridEl.getBoundingClientRect();
+    const vr = pfeVisualEl.getBoundingClientRect();
+    const gOff = getTransientOffset(pfeGridEl, null, 0);
+    const vOff = getTransientOffset(pfeVisualEl, null, 0);
+    const gridRestBottom = gr.bottom - gOff.ty;
+    const visRestBottom = vr.bottom - vOff.ty;
+    return Math.max(0, gridRestBottom - visRestBottom);
+  }
 
-    const physW = Math.max(64, Math.round(glBandCssW * glTexScale));
-    const physH = Math.max(64, Math.round(glBandCssH * glTexScale));
-
-    if (!glBackdropCanvas) glBackdropCanvas = document.createElement('canvas');
-    if (glBackdropCanvas.width !== physW || glBackdropCanvas.height !== physH) {
-      glBackdropCanvas.width = physW;
-      glBackdropCanvas.height = physH;
+  // Peint une tranche verticale [regionOriginY .. regionOriginY + regionCssH] dans targetCanvas
+  function paintDomRegionToCanvas(targetCanvas, regionOriginY, regionCssW, regionCssH, texScale, allowCrossOriginImages) {
+    const physW = Math.max(64, Math.round(regionCssW * texScale));
+    const physH = Math.max(16, Math.round(regionCssH * texScale));
+    if (targetCanvas.width !== physW || targetCanvas.height !== physH) {
+      targetCanvas.width = physW;
+      targetCanvas.height = physH;
     }
 
-    const ctx = glBackdropCanvas.getContext('2d');
-    ctx.setTransform(glTexScale, 0, 0, glTexScale, 0, 0);
+    const exactCssW = physW / texScale;
+    const exactCssH = physH / texScale;
+    const ctx = targetCanvas.getContext('2d');
+    ctx.setTransform(texScale, 0, 0, texScale, 0, 0);
 
-    // 1. Fond principal + halos ambiants
+    const isDark = state.isDark;
+    const sy = window.scrollY;
+    const sx = window.scrollX;
+
+    // 1. Fond principal + halo ambiant position:fixed (invariant en Y sous la navbar fixe)
     const bodyBg = window.getComputedStyle(document.body).backgroundColor;
     ctx.fillStyle = !isTransparentColor(bodyBg) ? bodyBg : (isDark ? '#0b0e14' : '#f8fafc');
-    ctx.fillRect(0, 0, glBandCssW, glBandCssH);
+    ctx.fillRect(0, 0, exactCssW, exactCssH);
 
-    const ambSpots = [
-      { x: glBandCssW * 0.85, y: (window.scrollY - glBandOriginY) + state.vh * 0.12, r: glBandCssW * 0.45, a: isDark ? 0.12 : 0.10 },
-      { x: glBandCssW * 0.10, y: (window.scrollY - glBandOriginY) + state.vh * 0.46, r: glBandCssW * 0.42, a: isDark ? 0.08 : 0.07 }
-    ];
-    for (let i = 0; i < ambSpots.length; i++) {
-      const sp = ambSpots[i];
-      const grad = ctx.createRadialGradient(sp.x, sp.y, 8, sp.x, sp.y, sp.r);
-      grad.addColorStop(0, isDark ? `rgba(97, 114, 255, ${sp.a})` : `rgba(59, 75, 195, ${sp.a})`);
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, glBandCssW, glBandCssH);
-    }
+    const ambGrad = ctx.createLinearGradient(0, 0, exactCssW, 0);
+    const ambCol = isDark ? '97, 114, 255' : '59, 75, 195';
+    ambGrad.addColorStop(0.0, `rgba(${ambCol}, ${isDark ? 0.02 : 0.015})`);
+    ambGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
+    ambGrad.addColorStop(0.85, `rgba(${ambCol}, ${isDark ? 0.085 : 0.065})`);
+    ambGrad.addColorStop(1.0, `rgba(${ambCol}, ${isDark ? 0.05 : 0.035})`);
+    ctx.fillStyle = ambGrad;
+    ctx.fillRect(0, 0, exactCssW, exactCssH);
 
-    const sy = window.scrollY;
-    const bandTop = glBandOriginY - 48;
-    const bandBottom = glBandOriginY + glBandCssH + 48;
+    const bandTop = regionOriginY - 36;
+    const bandBottom = regionOriginY + exactCssH + 36;
     const roots = [mainWrapperEl, footerEl].filter(Boolean);
+    const offsetCache = new Map();
+    const stickyPfeShiftY = computeStickyPfeShiftY();
+    const drawnCrossOriginImages = [];
 
-    // 2. Boîtes visuelles, cartes, boutons, dégradés, bordures, images & icônes
+    // 2. Boîtes visuelles, cartes, boutons, dégradés, bordures, images CORS-safe & icônes
     for (let rIdx = 0; rIdx < roots.length; rIdx++) {
       const elWalker = document.createTreeWalker(roots[rIdx], NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
@@ -607,12 +821,18 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
           if (node.classList && node.classList.contains('is-hidden')) {
             return NodeFilter.FILTER_REJECT;
           }
-          const st = window.getComputedStyle(node);
-          if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
-            return NodeFilter.FILTER_REJECT;
-          }
           if (node.classList && node.classList.contains('pfe-expandable') && !node.classList.contains('is-open')) {
             return NodeFilter.FILTER_REJECT;
+          }
+          const st = window.getComputedStyle(node);
+          if (st.display === 'none') {
+            return NodeFilter.FILTER_REJECT;
+          }
+          // Ne JAMAIS rejeter un élément géré par ScrollReveal à cause de son opacity:0 / visibility:hidden initial !
+          if (!isScrollRevealManaged(node)) {
+            if (st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+              return NodeFilter.FILTER_REJECT;
+            }
           }
           return NodeFilter.FILTER_ACCEPT;
         }
@@ -621,19 +841,20 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       let el = roots[rIdx];
       while (el) {
         const rect = el.getBoundingClientRect();
-        const docTop = rect.top + sy;
+        const off = getTransientOffset(el, offsetCache, stickyPfeShiftY);
+        const docLeft = (rect.left - off.tx) + sx;
+        const docTop = (rect.top - off.ty) + sy;
         const docBottom = docTop + rect.height;
 
         if (rect.width >= 2 && rect.height >= 2 && docBottom >= bandTop && docTop <= bandBottom) {
-          const x = rect.left;
-          const y = docTop - glBandOriginY;
+          const x = docLeft;
+          const y = docTop - regionOriginY;
           const w = rect.width;
           const h = rect.height;
           const st = window.getComputedStyle(el);
           const rad = parseCssRadius(st.borderTopLeftRadius, w, h);
           const cls = el.classList;
 
-          // Halo radial derrière .profile-img
           if (cls && cls.contains('image-backdrop')) {
             const cx = x + w * 0.5;
             const cy = y + h * 0.5;
@@ -645,7 +866,6 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
             ctx.arc(cx, cy, w * 0.5, 0, Math.PI * 2);
             ctx.fill();
           } else {
-            // Remplissage fond (couleur unie ou dégradés Liquid Glass / boutons primaires)
             let fillStyle = null;
             if (cls && (cls.contains('btn-primary') || (cls.contains('filter-btn') && cls.contains('active')))) {
               const lg = ctx.createLinearGradient(x, y, x + w, y + h);
@@ -677,7 +897,6 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
               ctx.fill();
             }
 
-            // Bordures CSS & anneau spéculaire des boutons .lg-btn
             const bwTop = parseFloat(st.borderTopWidth) || 0;
             const bwBot = parseFloat(st.borderBottomWidth) || 0;
             const bwLeft = parseFloat(st.borderLeftWidth) || 0;
@@ -714,7 +933,6 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
             }
           }
 
-          // Puces des listes techniques (.custom-list li)
           if (el.tagName === 'LI' && el.parentElement && el.parentElement.classList.contains('custom-list')) {
             const lh = parseFloat(st.lineHeight) || 22;
             ctx.fillStyle = st.color;
@@ -723,45 +941,50 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
             ctx.fill();
           }
 
-          // Images (Photo-CV1.jpg, logos Thales/ECE, mockup PFE3.png) avec respect object-fit
-          if (el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) {
-            try {
-              ctx.save();
-              drawRoundedRectPath(ctx, x, y, w, h, rad);
-              ctx.clip();
+          // Images avec garde-fou strict Anti-Tainting CORS
+          if (el.tagName === 'IMG' && isImageCorsSafeForCanvas(el)) {
+            const srcStr = el.currentSrc || el.src || '';
+            const isSameOrig = srcStr.startsWith('data:') || srcStr.startsWith('blob:') ||
+              (new URL(srcStr, window.location.href).origin === window.location.origin);
+            if (isSameOrig || allowCrossOriginImages) {
+              try {
+                ctx.save();
+                drawRoundedRectPath(ctx, x, y, w, h, rad);
+                ctx.clip();
 
-              const padL = parseFloat(st.paddingLeft) || 0;
-              const padT = parseFloat(st.paddingTop) || 0;
-              const iw = Math.max(1, w - padL - (parseFloat(st.paddingRight) || 0));
-              const ih = Math.max(1, h - padT - (parseFloat(st.paddingBottom) || 0));
-              const ix = x + padL;
-              const iy = y + padT;
-              const fit = st.objectFit;
-              const nw = el.naturalWidth;
-              const nh = el.naturalHeight;
+                const padL = parseFloat(st.paddingLeft) || 0;
+                const padT = parseFloat(st.paddingTop) || 0;
+                const iw = Math.max(1, w - padL - (parseFloat(st.paddingRight) || 0));
+                const ih = Math.max(1, h - padT - (parseFloat(st.paddingBottom) || 0));
+                const ix = x + padL;
+                const iy = y + padT;
+                const fit = st.objectFit;
+                const nw = el.naturalWidth;
+                const nh = el.naturalHeight;
 
-              if (fit === 'contain') {
-                const scale = Math.min(iw / nw, ih / nh);
-                const dw = nw * scale;
-                const dh = nh * scale;
-                ctx.drawImage(el, ix + (iw - dw) * 0.5, iy + (ih - dh) * 0.5, dw, dh);
-              } else if (fit === 'cover') {
-                const scale = Math.max(iw / nw, ih / nh);
-                const sw = iw / scale;
-                const sh = ih / scale;
-                const sx0 = (nw - sw) * 0.5;
-                const sy0 = st.objectPosition.includes('0%') || st.objectPosition.includes('top') ? 0 : (nh - sh) * 0.5;
-                ctx.drawImage(el, sx0, sy0, sw, sh, ix, iy, iw, ih);
-              } else {
-                ctx.drawImage(el, ix, iy, iw, ih);
+                if (fit === 'contain') {
+                  const scale = Math.min(iw / nw, ih / nh);
+                  const dw = nw * scale;
+                  const dh = nh * scale;
+                  ctx.drawImage(el, ix + (iw - dw) * 0.5, iy + (ih - dh) * 0.5, dw, dh);
+                } else if (fit === 'cover') {
+                  const scale = Math.max(iw / nw, ih / nh);
+                  const sw = iw / scale;
+                  const sh = ih / scale;
+                  const sx0 = (nw - sw) * 0.5;
+                  const sy0 = st.objectPosition.includes('0%') || st.objectPosition.includes('top') ? 0 : (nh - sh) * 0.5;
+                  ctx.drawImage(el, sx0, sy0, sw, sh, ix, iy, iw, ih);
+                } else {
+                  ctx.drawImage(el, ix, iy, iw, ih);
+                }
+                if (!isSameOrig) drawnCrossOriginImages.push(el);
+                ctx.restore();
+              } catch (_) {
+                ctx.restore();
               }
-              ctx.restore();
-            } catch (_) {
-              ctx.restore();
             }
           }
 
-          // Glyphes vectoriels d'icônes webfont (<i class="uil ...">)
           if (el.tagName === 'I') {
             const bst = window.getComputedStyle(el, '::before');
             const rawContent = bst.content;
@@ -784,10 +1007,10 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       }
     }
 
-    // 3. Typographie exacte au sous-pixel via Range.getClientRects() (respecte <b>, kerning & retours ligne)
+    // 3. Typographie alignée au sous-pixel exact (textBaseline = 'alphabetic' + compensation ScrollReveal)
     const range = document.createRange();
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'alphabetic';
 
     for (let rIdx = 0; rIdx < roots.length; rIdx++) {
       const txtWalker = document.createTreeWalker(roots[rIdx], NodeFilter.SHOW_TEXT);
@@ -802,14 +1025,20 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
         if (parent.closest('.is-hidden') || parent.closest('.pfe-expandable:not(.is-open)')) continue;
 
         const pRect = parent.getBoundingClientRect();
-        const pDocTop = pRect.top + sy;
+        const off = getTransientOffset(parent, offsetCache, stickyPfeShiftY);
+        const pDocTop = (pRect.top - off.ty) + sy;
         if (pRect.width < 2 || pDocTop + pRect.height < bandTop || pDocTop > bandBottom) continue;
 
         const st = window.getComputedStyle(parent);
-        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+        if (st.display === 'none') continue;
+        if (!isScrollRevealManaged(parent)) {
+          if (st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+        }
 
-        ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+        const fontStr = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+        ctx.font = fontStr;
         ctx.fillStyle = st.color;
+        const fm = getExactFontMetrics(ctx, fontStr, parseFloat(st.fontSize) || 16);
         const tt = st.textTransform;
 
         const firstNonSpace = raw.search(/\S/);
@@ -825,15 +1054,18 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
           const r0 = rects[0];
           const clean = applyTextTransform(raw.slice(firstNonSpace, trimmedEndLen).replace(/\s+/g, ' '), tt);
           if (clean) {
-            ctx.fillText(clean, r0.left, (r0.top + sy) - glBandOriginY);
+            const drawX = (r0.left - off.tx) + sx;
+            const boxTopY = ((r0.top - off.ty) + sy) - regionOriginY;
+            const baselineY = boxTopY + (r0.height - fm.glyphBoxH) * 0.5 + fm.ascent;
+            ctx.fillText(clean, drawX, baselineY);
           }
         } else {
-          // Noeud multi-lignes : découpage exact mot par mot guidé par les sauts de ligne du moteur navigateur
           const tokenRe = /\S+/g;
           let match;
           let lineWords = [];
           let lineLeft = 0;
           let lineTop = null;
+          let lineH = fm.glyphBoxH;
 
           while ((match = tokenRe.exec(raw)) !== null) {
             range.setStart(tNode, match.index);
@@ -844,68 +1076,295 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
             if (lineTop === null) {
               lineTop = wr.top;
               lineLeft = wr.left;
+              lineH = wr.height;
               lineWords.push(match[0]);
             } else if (Math.abs(wr.top - lineTop) > 4) {
               const lineStr = applyTextTransform(lineWords.join(' '), tt);
-              ctx.fillText(lineStr, lineLeft, (lineTop + sy) - glBandOriginY);
+              const drawX = (lineLeft - off.tx) + sx;
+              const boxTopY = ((lineTop - off.ty) + sy) - regionOriginY;
+              const baselineY = boxTopY + (lineH - fm.glyphBoxH) * 0.5 + fm.ascent;
+              ctx.fillText(lineStr, drawX, baselineY);
               lineWords = [match[0]];
               lineTop = wr.top;
               lineLeft = wr.left;
+              lineH = wr.height;
             } else {
               lineWords.push(match[0]);
             }
           }
           if (lineWords.length > 0 && lineTop !== null) {
             const lineStr = applyTextTransform(lineWords.join(' '), tt);
-            ctx.fillText(lineStr, lineLeft, (lineTop + sy) - glBandOriginY);
+            const drawX = (lineLeft - off.tx) + sx;
+            const boxTopY = ((lineTop - off.ty) + sy) - regionOriginY;
+            const baselineY = boxTopY + (lineH - fm.glyphBoxH) * 0.5 + fm.ascent;
+            ctx.fillText(lineStr, drawX, baselineY);
           }
         }
       }
     }
 
+    return { physW, physH, exactCssW, exactCssH, drawnCrossOriginImages };
+  }
+
+  function planMultiTileLayout() {
+    if (!gl) return;
+    glTexScale = state.isCompact
+      ? Math.min(1.35, Math.max(1.15, state.dpr * 0.5))
+      : Math.min(1.65, Math.max(1.25, state.dpr * 0.85));
+
+    const maxCssDim = Math.floor(glMaxTexSize / glTexScale);
+    const desiredW = Math.min(maxCssDim, Math.max(320, state.docWidth));
+    const physW = Math.max(64, Math.round(desiredW * glTexScale));
+    glTileWidthCss = physW / glTexScale;
+
+    const baseSpan = Math.min(
+      maxCssDim,
+      state.isCompact ? OPTICS.webgl.tileSpanMobileCss : OPTICS.webgl.tileSpanDesktopCss
+    );
+    const overlap = OPTICS.webgl.tileOverlapCss;
+    const step = baseSpan - overlap;
+    const startY = -OPTICS.webgl.topOverscrollCss;
+    const totalCoverNeeded = Math.max(state.docHeight + 240, state.vh + 400);
+
+    let neededCount = 1;
+    if (startY + baseSpan < totalCoverNeeded) neededCount = 2;
+    if (neededCount === 2 && startY + step + baseSpan < totalCoverNeeded) neededCount = 3;
+
+    // Si le document est encore plus haut que 3 * step, étendre légèrement chaque tuile dans la limite GPU
+    let effectiveSpan = baseSpan;
+    if (neededCount === 3 && startY + 2 * step + baseSpan < totalCoverNeeded) {
+      const reqStep = Math.ceil((totalCoverNeeded - startY - overlap) / 3);
+      effectiveSpan = Math.min(maxCssDim, reqStep + overlap);
+    }
+    const effStep = effectiveSpan - overlap;
+
+    while (glTiles.length < neededCount) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      glTiles.push({
+        tex,
+        originY: 0,
+        spanCss: effectiveSpan,
+        exactCssW: glTileWidthCss,
+        exactCssH: effectiveSpan,
+        physW,
+        physH: Math.round(effectiveSpan * glTexScale),
+        ready: false
+      });
+    }
+    if (glTiles.length > neededCount) {
+      for (let i = neededCount; i < glTiles.length; i++) {
+        gl.deleteTexture(glTiles[i].tex);
+      }
+      glTiles.length = neededCount;
+    }
+
+    for (let i = 0; i < glTiles.length; i++) {
+      const t = glTiles[i];
+      t.originY = Math.round(startY + i * effStep);
+      t.spanCss = effectiveSpan;
+      t.physW = physW;
+      t.physH = Math.max(64, Math.round(effectiveSpan * glTexScale));
+      t.exactCssW = physW / glTexScale;
+      t.exactCssH = t.physH / glTexScale;
+      t.ready = false;
+    }
+
+    glTileSplit1 = glTiles.length >= 2 ? (glTiles[1].originY + overlap * 0.5) : 999999;
+    glTileSplit2 = glTiles.length >= 3 ? (glTiles[2].originY + overlap * 0.5) : 999999;
+    glStaticUniformsDirty = true;
+  }
+
+  function rasterizeSingleTile(tileIndex) {
+    if (!gl || tileIndex < 0 || tileIndex >= glTiles.length) return;
+    if (state.isScrolling) state.perfScrollRasters++;
+
+    const tile = glTiles[tileIndex];
+    if (!glSharedRasterCanvas) glSharedRasterCanvas = document.createElement('canvas');
+
+    let info = paintDomRegionToCanvas(
+      glSharedRasterCanvas,
+      tile.originY,
+      glTileWidthCss,
+      tile.spanCss,
+      glTexScale,
+      true
+    );
+
     try {
-      gl.bindTexture(gl.TEXTURE_2D, glBackdropTex);
+      gl.activeTexture(gl.TEXTURE0 + tileIndex);
+      gl.bindTexture(gl.TEXTURE_2D, tile.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glBackdropCanvas);
-      state.statusText = `OK (${physW}x${physH} GPU)`;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glSharedRasterCanvas);
     } catch (err) {
-      state.statusText = `ERR_TEX: ${err.message.slice(0, 32)}`;
+      // Auto-guérison CORS SecurityError : blacklister les images cross-origin fautives et recréer un canvas sain
+      info.drawnCrossOriginImages.forEach(img => taintedImgBlacklist.add(img));
+      glSharedRasterCanvas = document.createElement('canvas');
+      info = paintDomRegionToCanvas(
+        glSharedRasterCanvas,
+        tile.originY,
+        glTileWidthCss,
+        tile.spanCss,
+        glTexScale,
+        false
+      );
+      try {
+        gl.activeTexture(gl.TEXTURE0 + tileIndex);
+        gl.bindTexture(gl.TEXTURE_2D, tile.tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glSharedRasterCanvas);
+      } catch (err2) {
+        state.statusText = `ERR_TEX: ${err2.message.slice(0, 28)}`;
+        return;
+      }
+    }
+
+    tile.physW = info.physW;
+    tile.physH = info.physH;
+    tile.exactCssW = info.exactCssW;
+    tile.exactCssH = info.exactCssH;
+    tile.ready = true;
+    glStaticUniformsDirty = true;
+
+    const readyCount = glTiles.filter(t => t.ready).length;
+    state.statusText = `OK (${readyCount}/${glTiles.length} Tiles ${tile.physW}x${tile.physH} GPU)`;
+  }
+
+  function findPrimaryTileForScroll(sy) {
+    if (glTiles.length <= 1) return 0;
+    const navMidY = sy + state.navTop + state.navHeight * 0.5;
+    if (glTiles.length >= 3 && navMidY >= glTileSplit2) return 2;
+    if (glTiles.length >= 2 && navMidY >= glTileSplit1) return 1;
+    return 0;
+  }
+
+  function scheduleRemainingIdleTiles() {
+    if (glIdleBuildTimer) {
+      clearTimeout(glIdleBuildTimer);
+      glIdleBuildTimer = null;
+    }
+    const nextIdx = glTiles.findIndex(t => !t.ready);
+    if (nextIdx === -1) return;
+
+    const runStep = () => {
+      glIdleBuildTimer = null;
+      if (state.pipeline !== 'webgl' || !gl) return;
+      // Ne jamais interrompre un geste tactile ou un scroll inertiel actif
+      if (state.isScrolling || state.isTouching) {
+        glIdleBuildTimer = setTimeout(scheduleRemainingIdleTiles, 120);
+        return;
+      }
+      const pending = glTiles.findIndex(t => !t.ready);
+      if (pending !== -1) {
+        rasterizeSingleTile(pending);
+        renderWebGlFrame(true);
+        if (glTiles.some(t => !t.ready)) {
+          scheduleRemainingIdleTiles();
+        }
+      }
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      glIdleBuildTimer = setTimeout(() => {
+        window.requestIdleCallback(runStep, { timeout: 180 });
+      }, 28);
+    } else {
+      glIdleBuildTimer = setTimeout(runStep, 36);
     }
   }
 
-  function ensureWebGlBandCoversScroll() {
+  function rebuildAllWebGlTilesImmediateFirst() {
     if (state.pipeline !== 'webgl' || !gl) return;
-    const navPageTop = window.scrollY + state.navTop;
-    const navPageBot = navPageTop + state.navHeight;
-    const margin = OPTICS.webgl.bandMarginCss;
-    if (navPageTop - margin < glBandOriginY || navPageBot + margin > glBandOriginY + glBandCssH) {
-      rasterizeWebGlBackdropBand(window.scrollY);
+    planMultiTileLayout();
+    const activeIdx = findPrimaryTileForScroll(window.scrollY);
+    rasterizeSingleTile(activeIdx);
+    // Si la navbar chevauche une frontière inter-tuiles dès le chargement, construire la tuile voisine aussi
+    const navDocBot = window.scrollY + state.navTop + state.navHeight + 30;
+    if (activeIdx + 1 < glTiles.length && navDocBot >= glTiles[activeIdx + 1].originY) {
+      rasterizeSingleTile(activeIdx + 1);
     }
+    renderWebGlFrame(true);
+    scheduleRemainingIdleTiles();
   }
 
-  function scheduleWebGlBackdropRefresh(delayMs = 40) {
+  // Mise à jour locale ultra-légère texSubImage2D uniquement quand .typed-line est sous la navbar au repos
+  function refreshTypedLineSubStripOnly() {
+    if (state.pipeline !== 'webgl' || !gl || glTiles.length === 0 || !glTiles[0].ready) return;
+    if (state.isScrolling || state.isTouching) return;
+
+    const tile0 = glTiles[0];
+    const stripDocTop = Math.max(tile0.originY, Math.floor(state.typedDocTop - 8));
+    const stripCssH = Math.min(96, Math.ceil((state.typedDocBottom - state.typedDocTop) + 16));
+    const yOffsetPhys = Math.round((stripDocTop - tile0.originY) * glTexScale);
+    const actualOriginY = tile0.originY + (yOffsetPhys / glTexScale);
+
+    if (yOffsetPhys < 0) return;
+    if (!glSubStripCanvas) glSubStripCanvas = document.createElement('canvas');
+
+    const info = paintDomRegionToCanvas(
+      glSubStripCanvas,
+      actualOriginY,
+      glTileWidthCss,
+      stripCssH,
+      glTexScale,
+      false
+    );
+    if (yOffsetPhys + info.physH > tile0.physH || info.physW !== tile0.physW) return;
+
+    try {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tile0.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, yOffsetPhys, gl.RGBA, gl.UNSIGNED_BYTE, glSubStripCanvas);
+      renderWebGlFrame(true);
+    } catch (_) { /* ignore */ }
+  }
+
+  function scheduleIdleWebGlRefresh(delayMs = 60) {
     if (state.pipeline !== 'webgl') return;
-    if (glRasterTimer) clearTimeout(glRasterTimer);
-    glRasterTimer = setTimeout(() => {
-      glRasterTimer = null;
+    if (glRebuildTimer) clearTimeout(glRebuildTimer);
+    glRebuildTimer = setTimeout(() => {
+      glRebuildTimer = null;
+      if (state.isScrolling || state.isTouching) {
+        scheduleIdleWebGlRefresh(130);
+        return;
+      }
       refreshLayoutMetrics();
       updateWebGlSubButtonUniforms();
-      rasterizeWebGlBackdropBand(window.scrollY);
-      renderWebGlFrame();
+      rebuildAllWebGlTilesImmediateFirst();
     }, delayMs);
   }
 
-  function renderWebGlFrame() {
-    if (state.pipeline !== 'webgl' || !gl || !glProgram) return;
+  function renderWebGlFrame(force = false) {
+    if (state.pipeline !== 'webgl' || !gl || !glProgram || glTiles.length === 0) return;
 
-    ensureWebGlBandCoversScroll();
+    const sy = window.scrollY;
+    const effNavTop = state.navTop + state.vvOffsetTop;
+    if (!force && sy === lastRenderedScrollY && effNavTop === lastRenderedNavTop) {
+      return;
+    }
 
-    const dpr = state.dpr;
+    const tStart = state.isScrolling ? performance.now() : 0;
+    lastRenderedScrollY = sy;
+    lastRenderedNavTop = effNavTop;
+
+    const dpr = state.canvasDpr;
     const pw = Math.max(64, Math.round(state.navWidth * dpr));
     const ph = Math.max(32, Math.round(state.navHeight * dpr));
     if (glCanvas.width !== pw || glCanvas.height !== ph) {
       glCanvas.width = pw;
       glCanvas.height = ph;
+      glStaticUniformsDirty = true;
+    }
+
+    // Si l'utilisateur saute brutalement (ex. clic #footer avant la fin de l'idle), construire la tuile manquante une seule fois
+    const reqIdx = findPrimaryTileForScroll(sy);
+    if (!glTiles[reqIdx].ready) {
+      rasterizeSingleTile(reqIdx);
     }
 
     gl.viewport(0, 0, pw, ph);
@@ -913,50 +1372,85 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(glProgram);
 
-    const sy = window.scrollY;
-    let pCx = -9999;
-    let pCy = -9999;
-    let pR = 0;
+    if (glStaticUniformsDirty) {
+      glStaticUniformsDirty = false;
+      const bezelPx = state.isCompact
+        ? Math.round(state.navHeight * OPTICS.webgl.bezelMobileRatio)
+        : OPTICS.webgl.bezelDesktopPx;
+      const refractionPx = state.isCompact
+        ? OPTICS.webgl.refractionMobilePx
+        : OPTICS.webgl.refractionDesktopPx;
+      const hasFine = (!coarsePointerQuery.matches && !reducedMotionQuery.matches) ? 1.0 : 0.0;
 
-    if (state.photoR > 5 && profileImgEl) {
-      if (sy < state.vh * 1.3) {
-        const pr = profileImgEl.getBoundingClientRect();
-        pCx = (pr.left + pr.width * 0.5) - state.navLeft;
-        pCy = (pr.top + pr.height * 0.5) - state.navTop;
-        pR = Math.max(pr.width, pr.height) * 0.5;
-      } else {
-        pCx = state.photoDocCx - state.navLeft;
-        pCy = (state.photoDocCy - sy) - state.navTop;
-        pR = state.photoR;
+      const t0 = glTiles[0];
+      const t1 = glTiles[1] || t0;
+      const t2 = glTiles[2] || t1;
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t0.tex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, t1.tex);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, t2.tex);
+
+      gl.uniform1i(glUniforms.uTile0, 0);
+      gl.uniform1i(glUniforms.uTile1, 1);
+      gl.uniform1i(glUniforms.uTile2, 2);
+      gl.uniform1i(glUniforms.uTileCount, glTiles.length);
+      gl.uniform1f(glUniforms.uTileWidthCss, t0.exactCssW);
+      gl.uniform3f(glUniforms.uTileOriginY, t0.originY, t1.originY, t2.originY);
+      gl.uniform3f(glUniforms.uTileHeightCss, t0.exactCssH, t1.exactCssH, t2.exactCssH);
+      gl.uniform2f(glUniforms.uTileSplits, glTileSplit1, glTileSplit2);
+
+      gl.uniform2f(glUniforms.uResolution, pw, ph);
+      gl.uniform1f(glUniforms.uDpr, dpr);
+      gl.uniform1f(glUniforms.uHasFinePointer, hasFine);
+      gl.uniform1f(glUniforms.uBezelPx, bezelPx);
+      gl.uniform1f(glUniforms.uRefractionPx, refractionPx);
+      gl.uniform1f(glUniforms.uDispersion, OPTICS.webgl.dispersion);
+      gl.uniform1f(glUniforms.uDarkMode, state.isDark ? 1.0 : 0.0);
+      gl.uniform1i(glUniforms.uSubCount, glSubCount);
+      if (glSubCount > 0) {
+        gl.uniform4fv(glUniforms.uSubRects, glSubRectsData);
+        gl.uniform2fv(glUniforms.uSubParams, glSubParamsData);
+      }
+      gl.uniform2f(glUniforms.uMouseLocal, state.curX - state.navLeft, state.curY - state.navTop);
+    }
+
+    // Masque portrait calculé en O(1) à partir des coordonnées cachées (ZÉRO getBoundingClientRect() !)
+    let pCx = 0;
+    let pCy = 0;
+    let pEnvR = 0;
+    let pActive = 0.0;
+
+    if (state.photoEnvR > 5) {
+      const localCx = state.photoDocCx - window.scrollX - state.navLeft;
+      const localCy = (state.photoDocCy - sy) - effNavTop;
+      const outerReach = state.photoEnvR + OPTICS.photoSafePadPx + OPTICS.photoFeatherPx + 8;
+      const nearX = Math.max(0, Math.min(state.navWidth, localCx));
+      const nearY = Math.max(0, Math.min(state.navHeight, localCy));
+      const distSq = (localCx - nearX) ** 2 + (localCy - nearY) ** 2;
+      if (distSq < outerReach * outerReach) {
+        pCx = localCx;
+        pCy = localCy;
+        pEnvR = state.photoEnvR;
+        pActive = 1.0;
       }
     }
 
-    const bezelPx = state.isCompact
-      ? Math.round(state.navHeight * OPTICS.webgl.bezelMobileRatio)
-      : OPTICS.webgl.bezelDesktopPx;
-    const refractionPx = state.isCompact
-      ? OPTICS.webgl.refractionMobilePx
-      : OPTICS.webgl.refractionDesktopPx;
-    const hasFine = (!coarsePointerQuery.matches && !reducedMotionQuery.matches) ? 1.0 : 0.0;
-
-    gl.uniform2f(glUniforms.uResolution, pw, ph);
-    gl.uniform1f(glUniforms.uDpr, dpr);
-    gl.uniform2f(glUniforms.uNavOrigin, state.navLeft, state.navTop);
+    gl.uniform2f(glUniforms.uNavOrigin, state.navLeft, effNavTop);
     gl.uniform2f(glUniforms.uScrollPos, window.scrollX, sy);
-    gl.uniform1f(glUniforms.uBandOriginY, glBandOriginY);
-    gl.uniform2f(glUniforms.uTexCssSize, glBandCssW, glBandCssH);
-    gl.uniform2f(glUniforms.uMouseLocal, state.curX - state.navLeft, state.curY - state.navTop);
-    gl.uniform1f(glUniforms.uHasFinePointer, hasFine);
-    gl.uniform3f(glUniforms.uPhotoCircle, pCx, pCy, pR);
-    gl.uniform1f(glUniforms.uBezelPx, bezelPx);
-    gl.uniform1f(glUniforms.uRefractionPx, refractionPx);
-    gl.uniform1f(glUniforms.uDispersion, OPTICS.webgl.dispersion);
-    gl.uniform1f(glUniforms.uDarkMode, document.body.classList.contains('dark') ? 1.0 : 0.0);
-    gl.uniform1i(glUniforms.uSubCount, glSubCount);
-    gl.uniform4fv(glUniforms.uSubRects, glSubRectsData);
-    gl.uniform2fv(glUniforms.uSubParams, glSubParamsData);
+    gl.uniform4f(glUniforms.uPhotoCircle, pCx, pCy, pEnvR, pActive);
+    gl.uniform1f(glUniforms.uTouchShimmer, sy * 0.0045);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    if (state.isScrolling && tStart > 0) {
+      state.perfScrollFrames++;
+      if (state.perfScrollSamplesMs.length < 600) {
+        state.perfScrollSamplesMs.push(performance.now() - tStart);
+      }
+    }
   }
 
   function setupWebGlPipeline() {
@@ -1000,22 +1494,22 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    glBackdropTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, glBackdropTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-
     glUniforms = {
+      uTile0: gl.getUniformLocation(glProgram, 'uTile0'),
+      uTile1: gl.getUniformLocation(glProgram, 'uTile1'),
+      uTile2: gl.getUniformLocation(glProgram, 'uTile2'),
+      uTileCount: gl.getUniformLocation(glProgram, 'uTileCount'),
+      uTileWidthCss: gl.getUniformLocation(glProgram, 'uTileWidthCss'),
+      uTileOriginY: gl.getUniformLocation(glProgram, 'uTileOriginY'),
+      uTileHeightCss: gl.getUniformLocation(glProgram, 'uTileHeightCss'),
+      uTileSplits: gl.getUniformLocation(glProgram, 'uTileSplits'),
       uResolution: gl.getUniformLocation(glProgram, 'uResolution'),
       uDpr: gl.getUniformLocation(glProgram, 'uDpr'),
       uNavOrigin: gl.getUniformLocation(glProgram, 'uNavOrigin'),
       uScrollPos: gl.getUniformLocation(glProgram, 'uScrollPos'),
-      uBandOriginY: gl.getUniformLocation(glProgram, 'uBandOriginY'),
-      uTexCssSize: gl.getUniformLocation(glProgram, 'uTexCssSize'),
       uMouseLocal: gl.getUniformLocation(glProgram, 'uMouseLocal'),
       uHasFinePointer: gl.getUniformLocation(glProgram, 'uHasFinePointer'),
+      uTouchShimmer: gl.getUniformLocation(glProgram, 'uTouchShimmer'),
       uPhotoCircle: gl.getUniformLocation(glProgram, 'uPhotoCircle'),
       uBezelPx: gl.getUniformLocation(glProgram, 'uBezelPx'),
       uRefractionPx: gl.getUniformLocation(glProgram, 'uRefractionPx'),
@@ -1033,65 +1527,96 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     navbarEl.insertBefore(tint, navbarEl.firstChild);
     navbarEl.insertBefore(glCanvas, navbarEl.firstChild);
 
-    // Observateurs d'invalidation événementielle intelligente (zéro coût pendant le scroll)
+    // Observateur de thème Clair / Sombre
     const themeObs = new MutationObserver(() => {
-      scheduleWebGlBackdropRefresh(20);
-      setTimeout(() => scheduleWebGlBackdropRefresh(360), 360);
+      const nextDark = document.body.classList.contains('dark');
+      if (nextDark !== state.isDark) {
+        state.isDark = nextDark;
+        glStaticUniformsDirty = true;
+        scheduleIdleWebGlRefresh(16);
+        setTimeout(() => scheduleIdleWebGlRefresh(340), 340);
+      }
     });
     themeObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
+    // Observateur d'accordéon #pfe-details
     const livePfe = document.getElementById('pfe-details');
     if (livePfe) {
       const pfeObs = new MutationObserver(() => {
-        scheduleWebGlBackdropRefresh(30);
-        setTimeout(() => scheduleWebGlBackdropRefresh(380), 380);
+        scheduleIdleWebGlRefresh(24);
+        setTimeout(() => scheduleIdleWebGlRefresh(380), 380);
       });
       pfeObs.observe(livePfe, { attributes: true, attributeFilter: ['class'] });
     }
 
+    // Observateur de filtrage des projets
     const projContainer = mainWrapperEl ? mainWrapperEl.querySelector('.project-container') : null;
     if (projContainer) {
-      const projObs = new MutationObserver(() => scheduleWebGlBackdropRefresh(30));
+      const projObs = new MutationObserver(() => scheduleIdleWebGlRefresh(24));
       projObs.observe(projContainer, { subtree: true, attributes: true, attributeFilter: ['class'] });
     }
 
+    // Observateur Typed.js ultra-économe : 0 ms hors zone navbar ou pendant le scroll
     const liveTyped = mainWrapperEl ? mainWrapperEl.querySelector('.typedText') : null;
     if (liveTyped) {
       let typedThrottle = null;
       const typedObs = new MutationObserver(() => {
-        if (window.scrollY > 450 || typedThrottle) return;
+        if (state.isScrolling || state.isTouching || typedThrottle) return;
+        const navDocTop = window.scrollY + state.navTop;
+        const navDocBot = navDocTop + state.navHeight;
+        if (navDocBot < state.typedDocTop - 36 || navDocTop > state.typedDocBottom + 36) return;
+
         typedThrottle = setTimeout(() => {
           typedThrottle = null;
-          if (window.scrollY <= 450) {
-            rasterizeWebGlBackdropBand(window.scrollY);
-            renderWebGlFrame();
-          }
-        }, 140);
+          refreshTypedLineSubStripOnly();
+        }, 160);
       });
       typedObs.observe(liveTyped, { childList: true, characterData: true, subtree: true });
     }
 
-    // Re-rasteriser dès qu'une image lazy finit de charger
+    // Re-rasteriser en idle dès qu'une image lazy finit de charger
     document.querySelectorAll('main img').forEach(img => {
       if (!img.complete) {
-        img.addEventListener('load', () => scheduleWebGlBackdropRefresh(40), { once: true });
+        img.addEventListener('load', () => scheduleIdleWebGlRefresh(50), { once: true });
       }
     });
 
     updateWebGlSubButtonUniforms();
-    rasterizeWebGlBackdropBand(window.scrollY);
-    renderWebGlFrame();
+    rebuildAllWebGlTilesImmediateFirst();
   }
 
+  // Hook appelé par ScrollReveal afterReveal (filet de sécurité hors scroll actif)
+  let srRefreshTimer = null;
+  window.notifyLiquidGlassReveal = () => {
+    if (srRefreshTimer) clearTimeout(srRefreshTimer);
+    srRefreshTimer = setTimeout(() => {
+      srRefreshTimer = null;
+      if (state.isScrolling || state.isTouching) return;
+      refreshLayoutMetrics();
+      if (state.pipeline === 'webgl') {
+        // Ne reconstruire que si la hauteur globale a dérivé
+        if (mainWrapperEl && Math.abs(mainWrapperEl.offsetHeight - state.lastMainH) >= 1) {
+          rebuildAllWebGlTilesImmediateFirst();
+        } else {
+          renderWebGlFrame(true);
+        }
+      } else {
+        renderNavbarMapWithPhotoMask(false);
+      }
+    }, 320);
+  };
+
   // ============================================================================
-  // PIPELINE A (BLINK_SVG NATIF) & PIPELINE C (LIGHT_MIRROR DIAGNOSTIC)
+  // PIPELINE A (BLINK_SVG NATIF — CACHE CLEAN MAP 0ms + ANTI-RACE GENERATION)
   // ============================================================================
   const navCanvas = document.createElement('canvas');
   const navCtx = navCanvas.getContext('2d');
   let navImgData = null;
-  let navBlobUrl = null;
-  let navEncoding = false;
-  let navPending = false;
+  let cleanNavBlobUrl = null;
+  let maskedNavBlobUrl = null;
+  let svgMapGen = 0;
+  let maskedEncodingInFlight = false;
+  let maskedEncodePending = false;
 
   function setFeImageHref(feImageEl, srcUrl) {
     if (!feImageEl || !srcUrl) return;
@@ -1122,9 +1647,50 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     }
   }
 
+  function bakeCleanSvgMapCache() {
+    if (state.pipeline !== 'svg' || !state.composedNavNormals || !navImgData) return;
+    const w = state.navWidth;
+    const h = state.navHeight;
+    const data = navImgData.data;
+    const normals = state.composedNavNormals;
+    const len = w * h;
+
+    for (let i = 0; i < len; i++) {
+      const pIdx = i * 4;
+      const vIdx = i * 2;
+      const nx = normals[vIdx];
+      const ny = normals[vIdx + 1];
+      if (nx === 0 && ny === 0) {
+        data[pIdx] = 128; data[pIdx + 1] = 128; data[pIdx + 2] = 255; data[pIdx + 3] = 255;
+      } else {
+        const nz = Math.sqrt(Math.max(0.04, 1 - nx * nx - ny * ny));
+        data[pIdx]     = Math.max(0, Math.min(255, Math.round(128 + nx * 127)));
+        data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(128 + ny * 127)));
+        data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(128 + nz * 127)));
+        data[pIdx + 3] = 255;
+      }
+    }
+    navCtx.putImageData(navImgData, 0, 0);
+
+    const genAtBake = ++svgMapGen;
+    navCanvas.toBlob((blob) => {
+      if (!blob) return;
+      const nextClean = URL.createObjectURL(blob);
+      const prevClean = cleanNavBlobUrl;
+      cleanNavBlobUrl = nextClean;
+      if (prevClean) setTimeout(() => URL.revokeObjectURL(prevClean), 200);
+      if (genAtBake === svgMapGen && !state.wasOverlappingPhoto) {
+        setFeImageHref(navMapEl, cleanNavBlobUrl);
+        state.statusText = `OK (SVG Map ${w}x${h})`;
+      }
+    }, 'image/png');
+  }
+
   function buildStaticNavbarNormals() {
     if (state.pipeline === 'webgl' || !navMapEl) return;
 
+    syncNavBoxExact();
+    const navRect = navbarEl.getBoundingClientRect();
     const w = state.navWidth;
     const h = state.navHeight;
     const len2 = w * h * 2;
@@ -1152,7 +1718,7 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
 
     const subs = [];
     const pushSub = (el, bz, str) => {
-      const box = measureSubButtonRect(el);
+      const box = measureSubButtonRect(el, navRect);
       if (box) subs.push({ ...box, bezel: Math.min(bz, box.halfH * 0.42), strength: str });
     };
 
@@ -1202,36 +1768,39 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
   function stampActivePillNormals() {
     if (state.pipeline === 'webgl' || !state.staticNavNormals || !state.composedNavNormals) return;
     state.composedNavNormals.set(state.staticNavNormals);
-    if (state.isCompact || !activePillEl) return;
-    const box = measureSubButtonRect(activePillEl);
-    if (!box) return;
+    if (!state.isCompact && activePillEl) {
+      const navRect = navbarEl.getBoundingClientRect();
+      const box = measureSubButtonRect(activePillEl, navRect);
+      if (box) {
+        const isMir = state.pipeline === 'mirror';
+        const dirSign = isMir ? -1 : 1;
+        const ampX = isMir ? 0.72 : OPTICS.svg.ampX;
+        const ampY = isMir ? 0.58 : OPTICS.svg.ampY;
+        const w = state.navWidth;
+        const h = state.navHeight;
+        const pillBezel = Math.min(OPTICS.subButtons.pillBezelPx, box.halfH * 0.42);
+        const comp = state.composedNavNormals;
 
-    const isMir = state.pipeline === 'mirror';
-    const dirSign = isMir ? -1 : 1;
-    const ampX = isMir ? 0.72 : OPTICS.svg.ampX;
-    const ampY = isMir ? 0.58 : OPTICS.svg.ampY;
-    const w = state.navWidth;
-    const h = state.navHeight;
-    const pillBezel = Math.min(OPTICS.subButtons.pillBezelPx, box.halfH * 0.42);
-    const comp = state.composedNavNormals;
+        const x0 = Math.max(0, Math.floor(box.cx - box.halfW));
+        const x1 = Math.min(w - 1, Math.ceil(box.cx + box.halfW));
+        const y0 = Math.max(0, Math.floor(box.cy - box.halfH));
+        const y1 = Math.min(h - 1, Math.ceil(box.cy + box.halfH));
 
-    const x0 = Math.max(0, Math.floor(box.cx - box.halfW));
-    const x1 = Math.min(w - 1, Math.ceil(box.cx + box.halfW));
-    const y0 = Math.max(0, Math.floor(box.cy - box.halfH));
-    const y1 = Math.min(h - 1, Math.ceil(box.cy + box.halfH));
-
-    for (let y = y0; y <= y1; y++) {
-      const py = y + 0.5;
-      for (let x = x0; x <= x1; x++) {
-        const px = x + 0.5;
-        const sv = evalBezelNormal(px, py, box.cx, box.cy, box.halfW, box.halfH, box.radius, pillBezel, dirSign, ampX, ampY);
-        if (sv && (sv.nx !== 0 || sv.ny !== 0)) {
-          const vIdx = (y * w + x) * 2;
-          comp[vIdx] = Math.max(-0.95, Math.min(0.95, comp[vIdx] + sv.nx * OPTICS.subButtons.pillStrength));
-          comp[vIdx + 1] = Math.max(-0.95, Math.min(0.95, comp[vIdx + 1] + sv.ny * OPTICS.subButtons.pillStrength));
+        for (let y = y0; y <= y1; y++) {
+          const py = y + 0.5;
+          for (let x = x0; x <= x1; x++) {
+            const px = x + 0.5;
+            const sv = evalBezelNormal(px, py, box.cx, box.cy, box.halfW, box.halfH, box.radius, pillBezel, dirSign, ampX, ampY);
+            if (sv && (sv.nx !== 0 || sv.ny !== 0)) {
+              const vIdx = (y * w + x) * 2;
+              comp[vIdx] = Math.max(-0.95, Math.min(0.95, comp[vIdx] + sv.nx * OPTICS.subButtons.pillStrength));
+              comp[vIdx + 1] = Math.max(-0.95, Math.min(0.95, comp[vIdx + 1] + sv.ny * OPTICS.subButtons.pillStrength));
+            }
+          }
         }
       }
     }
+    bakeCleanSvgMapCache();
   }
 
   function renderNavbarMapWithPhotoMask(forceRender = false) {
@@ -1241,34 +1810,45 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     const w = state.navWidth;
     const h = state.navHeight;
     const sy = window.scrollY;
-    const feather = OPTICS.photoFeatherPx;
+    const effNavTop = state.navTop + state.vvOffsetTop;
+    const envR = state.photoEnvR;
+    const innerR = envR + OPTICS.photoSafePadPx;
+    const outerR = innerR + OPTICS.photoFeatherPx;
 
     let hasPhotoOverlap = false;
     let photoCx = -9999;
     let photoCy = -9999;
-    const photoR = state.photoR;
 
-    if (photoR > 5 && profileImgEl) {
-      if (sy < state.vh * 1.3) {
-        const pr = profileImgEl.getBoundingClientRect();
-        photoCx = (pr.left + pr.width * 0.5) - state.navLeft;
-        photoCy = (pr.top + pr.height * 0.5) - state.navTop;
-      } else {
-        photoCx = state.photoDocCx - state.navLeft;
-        photoCy = (state.photoDocCy - sy) - state.navTop;
-      }
+    if (envR > 5) {
+      photoCx = state.photoDocCx - window.scrollX - state.navLeft;
+      photoCy = (state.photoDocCy - sy) - effNavTop;
       const cx = Math.max(0, Math.min(w, photoCx));
       const cy = Math.max(0, Math.min(h, photoCy));
-      hasPhotoOverlap = ((photoCx - cx) ** 2 + (photoCy - cy) ** 2) < (photoR + feather) ** 2;
+      hasPhotoOverlap = ((photoCx - cx) ** 2 + (photoCy - cy) ** 2) < (outerR + 6) ** 2;
     }
 
-    if (!forceRender && !hasPhotoOverlap && !state.wasOverlappingPhoto) return;
+    // Sortie de zone photo : restauration SYNCHRONE (0 ms) de cleanNavBlobUrl + invalidation génération !
+    if (!hasPhotoOverlap) {
+      if (state.wasOverlappingPhoto || forceRender) {
+        state.wasOverlappingPhoto = false;
+        svgMapGen++;
+        maskedEncodePending = false;
+        if (state.pipeline === 'svg' && cleanNavBlobUrl) {
+          setFeImageHref(navMapEl, cleanNavBlobUrl);
+          state.statusText = `OK (SVG Map ${w}x${h})`;
+          return;
+        }
+      } else {
+        return;
+      }
+    }
+
     state.wasOverlappingPhoto = hasPhotoOverlap;
 
     const data = navImgData.data;
     const normals = state.composedNavNormals;
-    const innerR = Math.max(0, photoR - OPTICS.photoInnerMarginPx);
-    const outerR = photoR + feather;
+    const maxScaleHalf = (state.isCompact ? OPTICS.svg.scaleMobileG : OPTICS.svg.scaleDesktopG) *
+      (1 + OPTICS.svg.dispersion) * 0.5;
 
     for (let y = 0; y < h; y++) {
       const py = y + 0.5;
@@ -1280,10 +1860,7 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
         let ny = normals[vIdx + 1];
 
         if (nx === 0 && ny === 0) {
-          data[pIdx] = 128;
-          data[pIdx + 1] = 128;
-          data[pIdx + 2] = 255;
-          data[pIdx + 3] = 255;
+          data[pIdx] = 128; data[pIdx + 1] = 128; data[pIdx + 2] = 255; data[pIdx + 3] = 255;
           continue;
         }
 
@@ -1296,6 +1873,14 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
             const f = smootherstep(innerR, outerR, dp);
             nx *= f;
             ny *= f;
+            // Clamp anti-aspiration : le déplacement maximal bleu ne peut jamais entrer dans le portrait
+            const maxAllowedN = Math.max(0, dp - (envR + 2.5)) / Math.max(1, maxScaleHalf);
+            const curMag = Math.hypot(nx, ny);
+            if (curMag > maxAllowedN && curMag > 1e-4) {
+              const s = maxAllowedN / curMag;
+              nx *= s;
+              ny *= s;
+            }
           }
         }
 
@@ -1309,32 +1894,33 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
 
     navCtx.putImageData(navImgData, 0, 0);
 
-    // Sur LIGHT_MIRROR (?lg_engine=mirror), utiliser data:URI pour contourner le rejet blob: de WebKit GPUProcess
     if (state.pipeline === 'mirror') {
       setFeImageHref(navMapEl, navCanvas.toDataURL('image/png'));
       state.statusText = `OK (SVG DataURI ${w}x${h})`;
       return;
     }
 
-    // Sur BLINK_SVG, utiliser toBlob asynchrone non-bloquant
-    if (navEncoding) {
-      navPending = true;
+    if (maskedEncodingInFlight) {
+      maskedEncodePending = true;
       return;
     }
-    navEncoding = true;
+
+    maskedEncodingInFlight = true;
+    const reqGen = ++svgMapGen;
     navCanvas.toBlob((blob) => {
-      navEncoding = false;
-      if (blob) {
+      maskedEncodingInFlight = false;
+      // Rejeter strictement tout blob arrivé en retard après sortie de la zone photo !
+      if (blob && reqGen === svgMapGen) {
         const nextUrl = URL.createObjectURL(blob);
-        const prevUrl = navBlobUrl;
-        navBlobUrl = nextUrl;
+        const prevUrl = maskedNavBlobUrl;
+        maskedNavBlobUrl = nextUrl;
         setFeImageHref(navMapEl, nextUrl);
         state.statusText = `OK (SVG Map ${w}x${h})`;
-        if (prevUrl) setTimeout(() => URL.revokeObjectURL(prevUrl), 140);
+        if (prevUrl) setTimeout(() => URL.revokeObjectURL(prevUrl), 160);
       }
-      if (navPending) {
-        navPending = false;
-        renderNavbarMapWithPhotoMask(true);
+      if (maskedEncodePending) {
+        maskedEncodePending = false;
+        renderNavbarMapWithPhotoMask(false);
       }
     }, 'image/png');
   }
@@ -1414,7 +2000,7 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
   function syncDiagnosticLightMirror() {
     if (!lightMirrorDocEl || state.pipeline !== 'mirror') return;
     lightMirrorDocEl.style.width = `${state.docWidth}px`;
-    lightMirrorDocEl.style.transform = `translate(${(-state.navLeft - window.scrollX).toFixed(1)}px, ${(-state.navTop - window.scrollY).toFixed(1)}px)`;
+    lightMirrorDocEl.style.transform = `translate(${(-state.navLeft - window.scrollX).toFixed(1)}px, ${(-(state.navTop + state.vvOffsetTop) - window.scrollY).toFixed(1)}px)`;
   }
 
   // --- 4. INTERSECTIONOBSERVER POUR LES BOUTONS .lg-btn (60/120 FPS) ---
@@ -1468,12 +2054,26 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       requestAnimationFrame(() => {
         if (state.pipeline === 'webgl') {
           updateWebGlSubButtonUniforms();
-          renderWebGlFrame();
+          renderWebGlFrame(true);
         } else {
           stampActivePillNormals();
           renderNavbarMapWithPhotoMask(true);
         }
       });
+      return;
+    }
+
+    // Ne pas lancer d'encodage pill pendant un scroll rapide (mise à jour propre en fin de transition)
+    if (state.isScrolling) {
+      setTimeout(() => {
+        if (state.pipeline === 'webgl') {
+          updateWebGlSubButtonUniforms();
+          renderWebGlFrame(true);
+        } else {
+          stampActivePillNormals();
+          renderNavbarMapWithPhotoMask(false);
+        }
+      }, 340);
       return;
     }
 
@@ -1483,10 +2083,9 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
 
     function syncPillLens(now) {
       if (state.pipeline === 'webgl') {
-        // Mise à jour GPU directe en 0.005ms à 60/120 FPS (zéro PNG !)
         updateWebGlSubButtonUniforms();
-        renderWebGlFrame();
-      } else if (now - lastSvgTick >= 22 || now - start >= duration) {
+        renderWebGlFrame(true);
+      } else if (now - lastSvgTick >= 24 || now - start >= duration) {
         lastSvgTick = now;
         stampActivePillNormals();
         renderNavbarMapWithPhotoMask(true);
@@ -1498,7 +2097,7 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
         pillAnimRaf = null;
         if (state.pipeline === 'webgl') {
           updateWebGlSubButtonUniforms();
-          renderWebGlFrame();
+          renderWebGlFrame(true);
         } else {
           stampActivePillNormals();
           renderNavbarMapWithPhotoMask(true);
@@ -1526,14 +2125,17 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     });
   }
 
-  // --- 6. ÉCLAIRAGE SPÉCULAIRE FRESNEL À LA DEMANDE ---
+  // --- 6. ÉCLAIRAGE SPÉCULAIRE FRESNEL À LA DEMANDE (0% CPU AU REPOS) ---
   function stepSpecularLight() {
     state.curX += (state.mouseX - state.curX) * OPTICS.lightLerp;
     state.curY += (state.mouseY - state.curY) * OPTICS.lightLerp;
     navbarEl.style.setProperty('--local-x', `${(state.curX - state.navLeft).toFixed(1)}px`);
     navbarEl.style.setProperty('--local-y', `${(state.curY - state.navTop).toFixed(1)}px`);
 
-    if (state.pipeline === 'webgl') renderWebGlFrame();
+    if (state.pipeline === 'webgl') {
+      glStaticUniformsDirty = true;
+      renderWebGlFrame(true);
+    }
 
     if (Math.hypot(state.mouseX - state.curX, state.mouseY - state.curY) > 0.15) {
       state.lightRaf = requestAnimationFrame(stepSpecularLight);
@@ -1551,70 +2153,119 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     }
   }, { passive: true });
 
-  // --- 7. BOUCLE SCROLL 60/120 FPS & SUIVI TRANSITION HEADER ---
-  let scrollRafPending = false;
-  let wasNavScrolled = headerEl ? headerEl.classList.contains('nav-scrolled') : false;
-  let headerGlideRaf = null;
+  // --- 7. BOUCLE SCROLL SYNCHRONE ULTRA-LÉGÈRE (0 RETARD D'1 FRAME, 0 BRECT) ---
+  let scrollIdleTimer = null;
+  let svgScrollRafPending = false;
+  let wasNavScrolled = window.scrollY > 25;
 
-  function trackHeaderTopTransition() {
-    if (headerGlideRaf) cancelAnimationFrame(headerGlideRaf);
-    const t0 = performance.now();
-    function glideStep(now) {
-      state.navTop = navbarEl.getBoundingClientRect().top;
-      if (state.pipeline === 'webgl') renderWebGlFrame();
-      else if (state.pipeline === 'mirror') syncDiagnosticLightMirror();
-      if (now - t0 < 300) {
-        headerGlideRaf = requestAnimationFrame(glideStep);
-      } else {
-        headerGlideRaf = null;
+  function computeExpectedNavTop(isScrolled) {
+    if (isScrolled) return 10;
+    return window.innerWidth <= 480 ? 8 : 16;
+  }
+
+  window.addEventListener('touchstart', () => { state.isTouching = true; }, { passive: true });
+  window.addEventListener('touchend', () => {
+    state.isTouching = false;
+  }, { passive: true });
+  window.addEventListener('touchcancel', () => { state.isTouching = false; }, { passive: true });
+
+  if (headerEl) {
+    headerEl.addEventListener('transitionend', (e) => {
+      if (e.propertyName === 'top' && !state.isScrolling) {
+        syncNavBoxExact();
+        if (state.pipeline === 'webgl') renderWebGlFrame(true);
+        else renderNavbarMapWithPhotoMask(false);
       }
-    }
-    headerGlideRaf = requestAnimationFrame(glideStep);
+    });
   }
 
   window.addEventListener('scroll', () => {
-    const isNowScrolled = window.scrollY > 25;
+    state.isScrolling = true;
+    const sy = window.scrollY;
+    const isNowScrolled = sy > 25;
     if (isNowScrolled !== wasNavScrolled) {
       wasNavScrolled = isNowScrolled;
-      trackHeaderTopTransition();
+      // Valeur analytique exacte de cible CSS (zéro getBoundingClientRect() pendant le scroll !)
+      state.navTop = computeExpectedNavTop(isNowScrolled);
     }
 
-    if (state.pipeline === 'mirror') syncDiagnosticLightMirror();
+    if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
+    scrollIdleTimer = setTimeout(() => {
+      state.isScrolling = false;
+      syncNavBoxExact();
+      if (state.pipeline === 'webgl') {
+        renderWebGlFrame(true);
+        if (glTiles.some(t => !t.ready)) scheduleRemainingIdleTiles();
+      } else {
+        renderNavbarMapWithPhotoMask(false);
+      }
+    }, 140);
 
-    if (!scrollRafPending) {
-      scrollRafPending = true;
-      requestAnimationFrame(() => {
-        scrollRafPending = false;
-        if (state.pipeline === 'webgl') {
-          renderWebGlFrame();
-        } else {
+    if (state.pipeline === 'webgl') {
+      // Rendu GPU synchrone direct dans le même commit compositeur que le scroll inertiel iOS !
+      renderWebGlFrame(false);
+    } else if (state.pipeline === 'mirror') {
+      syncDiagnosticLightMirror();
+      if (!svgScrollRafPending) {
+        svgScrollRafPending = true;
+        requestAnimationFrame(() => {
+          svgScrollRafPending = false;
           renderNavbarMapWithPhotoMask(false);
-        }
+        });
+      }
+    } else if (!svgScrollRafPending) {
+      svgScrollRafPending = true;
+      requestAnimationFrame(() => {
+        svgScrollRafPending = false;
+        renderNavbarMapWithPhotoMask(false);
       });
     }
   }, { passive: true });
 
-  window.addEventListener('hashchange', () => {
-    if (state.pipeline === 'webgl') renderWebGlFrame();
-    else if (state.pipeline === 'mirror') syncDiagnosticLightMirror();
-  });
-
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-      state.vh = window.innerHeight;
-      if (state.pipeline === 'webgl') renderWebGlFrame();
+  if ('onscrollend' in window) {
+    window.addEventListener('scrollend', () => {
+      state.isScrolling = false;
+      syncNavBoxExact();
+      if (state.pipeline === 'webgl') renderWebGlFrame(true);
+      else renderNavbarMapWithPhotoMask(false);
     }, { passive: true });
   }
 
-  // --- 8. RECONSTRUCTION COMPLÈTE & RESIZEOBSERVER ---
+  window.addEventListener('hashchange', () => {
+    requestAnimationFrame(() => {
+      syncNavBoxExact();
+      if (state.pipeline === 'webgl') renderWebGlFrame(true);
+      else if (state.pipeline === 'mirror') syncDiagnosticLightMirror();
+      else renderNavbarMapWithPhotoMask(false);
+    });
+  });
+
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => {
+      refreshLayoutMetrics();
+      rebuildOpticalMaps();
+    }, 120);
+  });
+
+  if (window.visualViewport) {
+    const onVvChange = () => {
+      state.vh = window.innerHeight;
+      state.vvOffsetTop = window.visualViewport.offsetTop || 0;
+      if (state.pipeline === 'webgl') renderWebGlFrame(true);
+      else if (state.pipeline === 'mirror') syncDiagnosticLightMirror();
+    };
+    window.visualViewport.addEventListener('resize', onVvChange, { passive: true });
+    window.visualViewport.addEventListener('scroll', onVvChange, { passive: true });
+  }
+
+  // --- 8. RECONSTRUCTION COMPLÈTE & RESIZEOBSERVERS (<header>, <main>, <footer>) ---
   function rebuildOpticalMaps() {
     refreshLayoutMetrics();
 
     if (state.pipeline === 'webgl') {
       setupWebGlPipeline();
       updateWebGlSubButtonUniforms();
-      rasterizeWebGlBackdropBand(window.scrollY);
-      renderWebGlFrame();
+      rebuildAllWebGlTilesImmediateFirst();
       return;
     }
 
@@ -1630,8 +2281,8 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
 
   window.rebuildLiquidGlassMaps = rebuildOpticalMaps;
 
-  let resizeRaf = null;
-  const ro = new ResizeObserver(() => {
+  let navResizeRaf = null;
+  const navRo = new ResizeObserver(() => {
     refreshLayoutMetrics();
     const current = navLinksContainer ? (navLinksContainer.querySelector('a.active') || navLinks[0]) : null;
     if (current && activePillEl && !state.isCompact) {
@@ -1639,17 +2290,35 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       activePillEl.style.transform = `translate3d(${current.offsetLeft - 4}px, 0, 0)`;
       lastPillTarget = current;
     }
-    if (resizeRaf) cancelAnimationFrame(resizeRaf);
-    resizeRaf = requestAnimationFrame(rebuildOpticalMaps);
+    if (navResizeRaf) cancelAnimationFrame(navResizeRaf);
+    navResizeRaf = requestAnimationFrame(rebuildOpticalMaps);
   });
-  ro.observe(navbarEl);
+  navRo.observe(navbarEl);
+
+  if (mainWrapperEl) {
+    const docRo = new ResizeObserver(() => {
+      const nw = mainWrapperEl.offsetWidth;
+      const nh = mainWrapperEl.offsetHeight;
+      if (Math.abs(nw - state.lastMainW) >= 1 || Math.abs(nh - state.lastMainH) >= 1) {
+        state.lastMainW = nw;
+        state.lastMainH = nh;
+        if (state.pipeline === 'webgl') {
+          scheduleIdleWebGlRefresh(80);
+        } else {
+          refreshLayoutMetrics();
+        }
+      }
+    });
+    docRo.observe(mainWrapperEl);
+    if (footerEl) docRo.observe(footerEl);
+  }
 
   // --- 9. MODE DIAGNOSTIC EXPLICITE (?lg_debug=1 UNIQUEMENT) ---
   function setupDebugHudIfEnabled() {
     if (!debugEnabled) return;
     const hud = document.createElement('aside');
     hud.className = 'lg-debug-hud';
-    hud.setAttribute('aria-label', 'Liquid Glass V31 Diagnostic HUD');
+    hud.setAttribute('aria-label', 'Liquid Glass V32 Diagnostic HUD');
     document.body.appendChild(hud);
 
     let frames = 0;
@@ -1664,14 +2333,14 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
         const curScroll = Math.round(window.scrollY);
         const base = window.location.pathname;
         hud.innerHTML =
-          `<strong>LIQUID GLASS V31</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
+          `<strong>LIQUID GLASS V32</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
           `(family: <code>${engineInfo.family}</code>)<br>` +
           `nav: <code>${state.navWidth}x${state.navHeight}</code> &bull; ` +
           `vp: <code>${window.innerWidth}x${window.innerHeight} @${state.dpr.toFixed(1)}x</code> &bull; ` +
           `status: <code>${state.statusText}</code> &bull; <code>${state.fps} FPS</code><br>` +
           `<span class="lg-debug-links">Switch: ` +
           ['auto', 'svg', 'webgl', 'mirror']
-            .map(m => `<a href="${base}?v=31&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
+            .map(m => `<a href="${base}?v=32&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
             .join(' &middot; ') +
           `</span>`;
       }
@@ -1680,24 +2349,55 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
     requestAnimationFrame(tickHud);
   }
 
-  window.__LG_DIAGNOSTICS__ = () => ({
-    version: 31,
-    pipeline: state.pipeline,
-    engineLabel: state.engineLabel,
-    engineFamily: engineInfo.family,
-    isTrueBlink: engineInfo.isTrueBlink,
-    requestedEngine,
-    statusText: state.statusText,
-    isCompact: state.isCompact,
-    dpr: state.dpr,
-    navWidth: state.navWidth,
-    navHeight: state.navHeight,
-    activeBtnCount: state.activeBtnCount,
-    hasWebGlCanvas: !!glCanvas,
-    subLensCount: glSubCount,
-    bandOriginY: glBandOriginY,
-    bandCssSize: [glBandCssW, glBandCssH]
-  });
+  window.__LG_DIAGNOSTICS__ = () => {
+    const samples = state.perfScrollSamplesMs.slice().sort((a, b) => a - b);
+    const avgMs = samples.length
+      ? samples.reduce((acc, v) => acc + v, 0) / samples.length
+      : 0;
+    const p95Ms = samples.length
+      ? samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.95))]
+      : 0;
+
+    return {
+      version: 32,
+      pipeline: state.pipeline,
+      engineLabel: state.engineLabel,
+      engineFamily: engineInfo.family,
+      isTrueBlink: engineInfo.isTrueBlink,
+      requestedEngine,
+      statusText: state.statusText,
+      isCompact: state.isCompact,
+      dpr: state.dpr,
+      canvasDpr: state.canvasDpr,
+      navWidth: state.navWidth,
+      navHeight: state.navHeight,
+      navTop: state.navTop,
+      vvOffsetTop: state.vvOffsetTop,
+      photoDocCx: Math.round(state.photoDocCx * 10) / 10,
+      photoDocCy: Math.round(state.photoDocCy * 10) / 10,
+      photoEnvR: Math.round(state.photoEnvR * 10) / 10,
+      activeBtnCount: state.activeBtnCount,
+      hasWebGlCanvas: !!glCanvas,
+      subLensCount: glSubCount,
+      tileCount: glTiles.length,
+      readyTiles: glTiles.filter(t => t.ready).length,
+      tiles: glTiles.map(t => ({ originY: t.originY, exactCssH: Math.round(t.exactCssH * 10) / 10, ready: t.ready })),
+      perf: {
+        scrollRasters: state.perfScrollRasters,
+        scrollRectCalls: state.perfScrollRectCalls,
+        scrollFrames: state.perfScrollFrames,
+        avgFrameMs: Math.round(avgMs * 1000) / 1000,
+        p95FrameMs: Math.round(p95Ms * 1000) / 1000
+      }
+    };
+  };
+
+  window.__LG_RESET_PERF__ = () => {
+    state.perfScrollRasters = 0;
+    state.perfScrollRectCalls = 0;
+    state.perfScrollFrames = 0;
+    state.perfScrollSamplesMs = [];
+  };
 
   // --- 10. INITIALISATION SANS CLS ---
   function boot() {
@@ -1712,6 +2412,7 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
       }
       window.scrollTo(0, urlScrollParam);
       if (headerEl) headerEl.classList.toggle('nav-scrolled', urlScrollParam > 25);
+      wasNavScrolled = urlScrollParam > 25;
     }
     refreshLayoutMetrics();
     if (coarsePointerQuery.matches || reducedMotionQuery.matches) {
@@ -1732,11 +2433,11 @@ Chromium (Chrome, Brave, Opera, Edge — Desktop & Android) :
   requestAnimationFrame(boot);
   window.addEventListener('load', () => {
     boot();
-    // Second pass post-ScrollReveal / Typed.js initial paint
-    setTimeout(() => scheduleWebGlBackdropRefresh(0), 250);
+    setTimeout(() => scheduleIdleWebGlRefresh(0), 220);
   });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
+      fontMetricsCache.clear();
       boot();
     });
   }
