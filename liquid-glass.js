@@ -1,29 +1,31 @@
 /*
 ================================================================================
-MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V34 — COURBE MÉNISQUE C3 SANS COUTURE
-OVALE INTERNE, BISEAU DOUX ÉLARGI, SPÉCULAIRE D'ARÊTE DÉCOUPLÉ & BAYER 4x4 SVG
+MOTEUR OPTIQUE UNIVERSEL « LIQUID GLASS » V35 — VERRE CRISTALLIN RETINA UNIFIÉ,
+RÉFRACTION 3 CANAUX RVB RAZOR-SHARP, TRANSPARENCE PURE & RÉSILIENCE iOS METAL
 --------------------------------------------------------------------------------
 Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) :
 
-1. Hybride Cœur Cristallin 120 Hz + Biseau Ménisque C3 Sans Couture (WEBGL_GPU) :
-   - Profil de pente strictement C3-asymptotique (`mix(q^2, q^3, 0.25)` où
-     `q = smootherstep(0, 1, w)`) : dérivées 1re à 5e nulles à `inwardDist == bezel`
-     -> élimination mathématique complète de la bande de Mach ovale interne.
-   - Découplage total entre le spéculaire d'arête fine (`exp(-inwardDist / rimDecay)`,
-     concentré sur les 2–4 px externes) et le biseau réfractant (`12.5 px` mobile /
-     `20.5 px` desktop) avec feathering `refractAlpha` C2 large (7.75–11.1 px)
-     et correspondance chromatique exacte de `.ambient-bg` (0 saut de luminance).
-   - Saturation prismatique douce `pow(edgeEnergy, 2.6)` limitée à l'arête externe.
+1. Verre Cristallin Unifié Full-Retina 2.0x–2.25x (WEBGL_GPU — Zéro Couture Interne) :
+   - Échantillonnage optique pur 3 canaux RVB (`vec3(cR.r, cG.g, cB.b)`) sans
+     moyennage 5-bandes : élimination complète du flou directionnel de réfraction
+     et réduction de 40 % des texture fetches GPU sur mobile.
+   - Texture backdrop Retina (`glTexScale = 2.0–2.25` sur mobile, `1.65–2.0` sur
+     desktop, jusqu'à 6 tuiles sur GPU 4096 / 3–4 tuiles sur Metal 8192) + libération
+     automatique du canvas 2D temporaire au repos (`width = height = 1`).
+   - Rendu unifié sur toute la capsule (`refractAlpha = 1.0`, fast-path 1 fetch
+     dans le couloir plat) -> 0 saut de netteté, 0 saut de couleur/luminance,
+     0 déchirure 1-frame au scroll iOS, 0 démarcation ovale interne.
+   - Spéculaire d'arête fine Apple iOS 26 concentré sur les 1.5–3.5 px externes
+     + teinte cristalline ultra-transparente unique dans `.lg-mirror-tint`.
 
-2. Pipeline BLINK_SVG sans marche 8 bits (Chrome, Brave, Opera, Edge) :
-   - Même courbe C3 `mix(q^2, q^3, 0.25)` dans `evalBezelNormal()` + matrice de
-     dithering ordonné Bayer 4×4 (±0.47 LSB, moyenne nulle) pour dissoudre la marche
-     `128 -> 129` tout en préservant `128` exact dans le couloir central et le portrait.
+2. Résilience Production iOS (`webglcontextlost` / `webglcontextrestored`) :
+   - Prévention de perte définitive, recompilation automatique du shader/VBO/tuiles
+     au retour premier plan (`visibilitychange` & `webglcontextrestored`).
 
-3. Conservation intégrale V33 :
-   - Blindage absolu `.profile-img` (0 trait blanc, 0 anneau, 0 déformation).
-   - Synchro instantanée Thème Clair/Sombre (`lg-theme-snap`), Accordéon PFE,
-     Filtres & Cartes Bleues `.project-box::after` + Couverture 4 tuiles & VSync.
+3. Conservation intégrale V33/V34 & Harmonisation BLINK_SVG :
+   - Courbe ménisque C3 asymptotique + Bayer 4×4 sur `BLINK_SVG`.
+   - Blindage absolu `.profile-img`, synchro instantanée Thème/PFE/Filtres/Modale
+     et boucle VSync 0-BRect / 0-raster (0 % CPU au repos).
 ================================================================================
 */
 (() => {
@@ -32,33 +34,33 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
   const OPTICS = {
     // Pipeline A : BLINK_SVG (Chrome, Brave, Opera, Edge — C3 + dithering Bayer 4x4)
     svg: {
-      bezelDesktopPx: 20.5,
-      bezelMobilePx: 12.5,
-      scaleDesktopG: 45.0,         // Desktop intact : R=31.5, G=45.0, B=58.5
-      scaleMobileG: 19.5,          // Mobile doux C3 : R=15.2, G=19.5, B=23.8
-      dispersionDesktop: 0.30,
-      dispersionMobile: 0.22,
+      bezelDesktopPx: 21.0,
+      bezelMobilePx: 13.5,
+      scaleDesktopG: 45.0,         // Desktop net : R=33.3, G=45.0, B=56.7
+      scaleMobileG: 19.5,          // Mobile C3 net : R=16.0, G=19.5, B=23.0
+      dispersionDesktop: 0.26,
+      dispersionMobile: 0.18,
       ampX: 0.94,
       ampY: 0.88,
-      btnScaleDesktopG: 35.1,      // Desktop intact : R=24.6, G=35.1, B=45.6
+      btnScaleDesktopG: 35.1,      // Desktop net : R=26.0, G=35.1, B=44.2
       btnScaleMobileG: 18.0,
       btnBezelDesktopPx: 17,
       btnBezelMobilePx: 11
     },
-    // Pipeline B : WEBGL_GPU (Safari macOS, Safari iOS / WKWebView)
+    // Pipeline B : WEBGL_GPU (Safari macOS, Safari iOS / WKWebView — Full Retina 3-canaux RVB)
     webgl: {
-      bezelDesktopPx: 20.5,        // Biseau C3 progressif sur barre 68px (transition invisible)
-      bezelMobilePx: 12.5,         // Biseau C3 légèrement élargi sur barre 52px (queue sub-pixel invisible)
-      rimFeatherPx: 2.5,           // Extension externe du feathering refractAlpha C2
-      refractionDesktopPx: 22.0,   // Réfraction élégante strictement monotone (dy_s/dy > 0.32)
-      refractionMobilePx: 10.5,    // Réfraction douce, organique et lisible (dy_s/dy > 0.48)
-      dispersionDesktop: 0.32,     // Prisme délicat Desktop
-      dispersionMobile: 0.22,      // Dispersion chromatique subtile Mobile
-      tileSpanDesktopCss: 3600,
-      tileSpanMobileCss: 3800,
-      tileOverlapCss: 88,          // Recouvrement inter-tuiles sans couture
-      topOverscrollCss: 380,       // Marge rebond élastique haut Safari iOS
-      bottomOverscrollCss: 380     // Marge rebond élastique bas Safari iOS
+      bezelDesktopPx: 21.0,        // Biseau C3 progressif sur barre 68px
+      bezelMobilePx: 13.5,         // Biseau C3 doux & net sur barre 52px (0.0003px sur le logo)
+      rimFeatherPx: 2.0,
+      refractionDesktopPx: 22.0,   // Réfraction nette strictement monotone (dy_s/dy >= 0.35)
+      refractionMobilePx: 11.5,    // Réfraction cristalline strictement monotone (dy_s/dy >= 0.48)
+      dispersionDesktop: 0.26,     // Prisme pur 3 canaux Desktop
+      dispersionMobile: 0.18,      // Prisme délicat sub-pixel Mobile (0.19px RB spread, 0 bavure)
+      tileSpanDesktopCss: 3200,
+      tileSpanMobileCss: 3600,
+      tileOverlapCss: 64,          // Recouvrement inter-tuiles sans couture
+      topOverscrollCss: 260,       // Marge rebond élastique haut Safari iOS
+      bottomOverscrollCss: 260     // Marge rebond élastique bas Safari iOS
     },
     // Pipeline C : LIGHT_MIRROR (branche diagnostic ?lg_engine=mirror)
     mirror: {
@@ -214,7 +216,9 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     perfScrollRectCalls: 0,
     perfScrollFrames: 0,
     perfScrollSamplesMs: [],
-    perfTotalBuilds: 0
+    perfTotalBuilds: 0,
+    glContextLost: false,
+    glContextRestores: 0
   };
 
   // --- 3. OUTILS GÉOMÉTRIQUES, COMPENSATION SCROLLREVEAL & GARDE-FOU CORS ---
@@ -363,7 +367,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     state.isDark = document.body.classList.contains('dark');
     state.dpr = Math.min(3, window.devicePixelRatio || 1);
     state.canvasDpr = (state.isCompact || coarsePointerQuery.matches)
-      ? Math.min(2.0, state.dpr)
+      ? Math.min(2.5, Math.max(2.0, state.dpr))
       : state.dpr;
     state.docWidth = document.documentElement.clientWidth;
     state.vh = window.innerHeight;
@@ -427,20 +431,20 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
   }
 
   // ============================================================================
-  // PIPELINE B (SAFARI macOS/iOS METAL & WEBKIT) : HYBRIDE CŒUR DOM + BISEAU GPU 4 TUILES
+  // PIPELINE B (SAFARI macOS/iOS METAL & WEBKIT) : VERRE CRISTALLIN FULL-RETINA UNIFIÉ
   // ============================================================================
-  const MAX_TILES = 4;
+  const MAX_TILES = 6;
   let glCanvas = null;
   let gl = null;
   let glProgram = null;
   let glUniforms = null;
   let glMaxTexSize = 4096;
-  let glTexScale = 1.35;
+  let glTexScale = 2.0;
   let glTileWidthCss = 1280;
   let glTiles = []; // [{ tex, originY, spanCss, exactCssW, exactCssH, physW, physH, ready }]
-  let glTileSplit1 = 999999;
-  let glTileSplit2 = 999999;
-  let glTileSplit3 = 999999;
+  const glTileOrigins = new Float32Array(MAX_TILES);
+  const glTileHeights = new Float32Array(MAX_TILES);
+  const glTileSplits = new Float32Array(MAX_TILES - 1);
   let glSharedRasterCanvas = null;
   let glSubStripCanvas = null;
   let glIdleBuildTimer = null;
@@ -468,11 +472,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     uniform sampler2D uTile1;
     uniform sampler2D uTile2;
     uniform sampler2D uTile3;
+    uniform sampler2D uTile4;
+    uniform sampler2D uTile5;
     uniform int uTileCount;
     uniform float uTileWidthCss;
-    uniform vec4 uTileOriginY;
-    uniform vec4 uTileHeightCss;
-    uniform vec3 uTileSplits;
+    uniform float uTileOriginY[6];
+    uniform float uTileHeightCss[6];
+    uniform float uTileSplits[5];
 
     uniform vec2 uResolution;
     uniform float uDpr;
@@ -568,20 +574,28 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     }
 
     vec3 sampleBackdrop(vec2 pagePx) {
-      float xUv = clamp(pagePx.x / uTileWidthCss, 0.0008, 0.9992);
-      if (uTileCount >= 2 && pagePx.y >= uTileSplits.x) {
-        if (uTileCount >= 3 && pagePx.y >= uTileSplits.y) {
-          if (uTileCount >= 4 && pagePx.y >= uTileSplits.z) {
-            float yUv3 = clamp((pagePx.y - uTileOriginY.w) / uTileHeightCss.w, 0.0008, 0.9992);
+      float xUv = clamp(pagePx.x / uTileWidthCss, 0.0004, 0.9996);
+      if (uTileCount >= 2 && pagePx.y >= uTileSplits[0]) {
+        if (uTileCount >= 3 && pagePx.y >= uTileSplits[1]) {
+          if (uTileCount >= 4 && pagePx.y >= uTileSplits[2]) {
+            if (uTileCount >= 5 && pagePx.y >= uTileSplits[3]) {
+              if (uTileCount >= 6 && pagePx.y >= uTileSplits[4]) {
+                float yUv5 = clamp((pagePx.y - uTileOriginY[5]) / uTileHeightCss[5], 0.0004, 0.9996);
+                return texture2D(uTile5, vec2(xUv, yUv5)).rgb;
+              }
+              float yUv4 = clamp((pagePx.y - uTileOriginY[4]) / uTileHeightCss[4], 0.0004, 0.9996);
+              return texture2D(uTile4, vec2(xUv, yUv4)).rgb;
+            }
+            float yUv3 = clamp((pagePx.y - uTileOriginY[3]) / uTileHeightCss[3], 0.0004, 0.9996);
             return texture2D(uTile3, vec2(xUv, yUv3)).rgb;
           }
-          float yUv2 = clamp((pagePx.y - uTileOriginY.z) / uTileHeightCss.z, 0.0008, 0.9992);
+          float yUv2 = clamp((pagePx.y - uTileOriginY[2]) / uTileHeightCss[2], 0.0004, 0.9996);
           return texture2D(uTile2, vec2(xUv, yUv2)).rgb;
         }
-        float yUv1 = clamp((pagePx.y - uTileOriginY.y) / uTileHeightCss.y, 0.0008, 0.9992);
+        float yUv1 = clamp((pagePx.y - uTileOriginY[1]) / uTileHeightCss[1], 0.0004, 0.9996);
         return texture2D(uTile1, vec2(xUv, yUv1)).rgb;
       }
-      float yUv0 = clamp((pagePx.y - uTileOriginY.x) / uTileHeightCss.x, 0.0008, 0.9992);
+      float yUv0 = clamp((pagePx.y - uTileOriginY[0]) / uTileHeightCss[0], 0.0004, 0.9996);
       return texture2D(uTile0, vec2(xUv, yUv0)).rgb;
     }
 
@@ -600,13 +614,12 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       float inwardDist = max(0.0, -dist);
       float domeZ = capsuleDomeHeight(inwardDist, capBezel);
 
-      // 1. Biseau périphérique C3 (sans bande de Mach) + feathering refractAlpha large sur la queue sub-pixel
+      // 1. Biseau périphérique C3 unifié (0 couture interne : toute la capsule partage la même texture Retina)
       vec2 rimDir = evalBezelGrad(cssPx, halfSize, halfSize, capR);
       float rimSlope = lensSlopeSeamless(inwardDist, capBezel);
       vec2 rimN2d = rimDir * rimSlope * vec2(0.92, 0.88);
       float outerMag = clamp(length(rimN2d) * 1.15, 0.0, 1.0);
-      // Feathering C2 large (7.75px mobile / 11.1px desktop) sur la zone où le déplacement est déjà sub-pixel -> 0 couture
-      float refractAlpha = smootherstep(capBezel + uRimFeatherPx, capBezel * 0.58, inwardDist);
+      float refractAlpha = 1.0;
       vec2 n2d = rimN2d;
 
       // 2. Micro-lentilles internes (court-circuitées si uSubCount == 0)
@@ -622,27 +635,22 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
               float subB = min(sp.x, subR * 0.84);
               vec2 subN = evalBezelNormal(cssPx, sr.xy, sr.zw, subR, subB);
               n2d += subN * (sp.y * 0.34) * (1.0 - outerMag * 0.80);
-              float subRimA = smootherstep(subB + 2.2, subB * 0.45, -subDist) * smoothstep(0.5, -0.5, subDist);
-              refractAlpha = max(refractAlpha, subRimA);
             }
           }
         }
       }
       n2d = clamp(n2d, vec2(-0.92), vec2(0.92));
 
-      // 3. Blindage absolu du portrait .profile-img :
-      //    - Zéro réfraction (n2d = 0, refractAlpha = 0) sur tout le portrait + bordure 3px
-      //    - Spéculaire d'arête fine conservé continu -> zéro creux arqué ni trait blanc
-      //    - Transition refractAlpha effectuée uniquement sur zone n2d = 0 hors portrait
+      // 3. Blindage absolu du portrait .profile-img (DOM natif @3x sur le portrait, transition C2 sur .ambient-bg)
       float maxPhotoRay = 9999.0;
       if (uPhotoCircle.w > 0.5) {
         float dPhoto = length(cssPx - uPhotoCircle.xy);
         float envR = uPhotoCircle.z;
         float safeR = envR + 4.0;
-        float alphaEndR = safeR + 7.0;
+        float alphaEndR = safeR + 8.0;
         float slopeEndR = alphaEndR + 22.0;
 
-        float photoAlphaMask = smoothstep(safeR, alphaEndR, dPhoto);
+        float photoAlphaMask = smootherstep(safeR, alphaEndR, dPhoto);
         float photoSlopeMask = smootherstep(alphaEndR, slopeEndR, dPhoto);
 
         n2d *= photoSlopeMask;
@@ -650,73 +658,63 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
         maxPhotoRay = max(0.0, dPhoto - (safeR + 1.0));
       }
 
-      // Enveloppe exponentielle d'arête de verre (découplée du biseau : 2–4px externes, déjà < 0.0003 bien avant bezel)
-      float rimDecay = mix(2.1, 2.8, step(15.0, capBezel));
-      float edgeHairline = exp(-inwardDist / rimDecay) * smootherstep(capBezel * 0.72, 0.0, inwardDist);
+      // Enveloppe spéculaire d'arête fine Apple iOS 26 (concentrée sur les 1.5–3.5px externes -> verre cristallin pur)
+      float rimDecay = mix(1.55, 2.10, step(15.0, capBezel));
+      float edgeHairline = exp(-inwardDist / rimDecay) * smootherstep(capBezel * 0.48, 0.0, inwardDist);
 
-      // Fast-path couloir central cristallin (0 texture fetch -> 3x plus léger GPU sur iOS)
+      // Fast-path portrait transparent (0 texture fetch sur le visage)
       if (refractAlpha <= 0.001 && edgeHairline <= 0.001) {
         gl_FragColor = vec4(0.0);
         return;
       }
 
-      // 4. Échantillonnage Snell 3D 5 bandes spectrales (uniquement sur biseau réfractant)
+      // 4. Échantillonnage optique pur :
+      //    - Centre plat (n2d == 0) : 1 seul fetch 1:1 Retina ultra-net
+      //    - Biseau (n2d != 0) : 3 canaux RVB purs sans mélange intra-canal (0 flou directionnel, -40% fetches)
       vec3 refracted = vec3(0.0);
       if (refractAlpha > 0.001) {
-        float nz = sqrt(max(0.06, 1.0 - dot(n2d, n2d)));
-        vec3 N = normalize(vec3(n2d, nz));
         vec2 basePagePx = cssPx + uNavOrigin + uScrollPos;
-        float localHeightPx = uRefractionPx * domeZ;
+        float nSq = dot(n2d, n2d);
+        if (nSq <= 1e-6) {
+          refracted = sampleBackdrop(basePagePx);
+        } else {
+          float nz = sqrt(max(0.06, 1.0 - nSq));
+          vec3 N = normalize(vec3(n2d, nz));
+          float localHeightPx = uRefractionPx * domeZ;
 
-        vec2 oR = snellOffset(N, 1.52 - 0.22 * uDispersion, localHeightPx);
-        vec2 oY = snellOffset(N, 1.52 - 0.11 * uDispersion, localHeightPx);
-        vec2 oG = snellOffset(N, 1.52,                      localHeightPx);
-        vec2 oC = snellOffset(N, 1.52 + 0.11 * uDispersion, localHeightPx);
-        vec2 oB = snellOffset(N, 1.52 + 0.22 * uDispersion, localHeightPx);
+          vec2 oR = snellOffset(N, 1.52 - 0.18 * uDispersion, localHeightPx);
+          vec2 oG = snellOffset(N, 1.52,                      localHeightPx);
+          vec2 oB = snellOffset(N, 1.52 + 0.18 * uDispersion, localHeightPx);
 
-        if (maxPhotoRay < 200.0) {
-          oR = clampRayAwayFromPortrait(oR, maxPhotoRay);
-          oY = clampRayAwayFromPortrait(oY, maxPhotoRay);
-          oG = clampRayAwayFromPortrait(oG, maxPhotoRay);
-          oC = clampRayAwayFromPortrait(oC, maxPhotoRay);
-          oB = clampRayAwayFromPortrait(oB, maxPhotoRay);
+          if (maxPhotoRay < 200.0) {
+            oR = clampRayAwayFromPortrait(oR, maxPhotoRay);
+            oG = clampRayAwayFromPortrait(oG, maxPhotoRay);
+            oB = clampRayAwayFromPortrait(oB, maxPhotoRay);
+          }
+
+          float rCh = sampleBackdrop(basePagePx + oR).r;
+          float gCh = sampleBackdrop(basePagePx + oG).g;
+          float bCh = sampleBackdrop(basePagePx + oB).b;
+          refracted = vec3(rCh, gCh, bCh);
         }
-
-        vec3 cR = sampleBackdrop(basePagePx + oR);
-        vec3 cY = sampleBackdrop(basePagePx + oY);
-        vec3 cG = sampleBackdrop(basePagePx + oG);
-        vec3 cC = sampleBackdrop(basePagePx + oC);
-        vec3 cB = sampleBackdrop(basePagePx + oB);
-
-        refracted = vec3(
-          cR.r * 0.65 + cY.r * 0.35,
-          cY.g * 0.20 + cG.g * 0.60 + cC.g * 0.20,
-          cC.b * 0.35 + cB.b * 0.65
-        );
-
-        // Micro-saturation prismatique ultra-douce (pow 2.6 -> strictement nulle loin de l'arête externe, 0 bandeau coloré)
-        float edgeEnergy = clamp(length(n2d) * 1.15, 0.0, 1.0);
-        float satBoost = pow(edgeEnergy, 2.6) * mix(0.08, 0.12, uDarkMode);
-        float luma = dot(refracted, vec3(0.299, 0.587, 0.114));
-        refracted = mix(vec3(luma), refracted, 1.0 + satBoost);
       }
 
-      // 5. Spéculaire d'arête fine découplé (collé aux 2–4px externes -> arête de verre polie, zéro ruban interne)
+      // 5. Spéculaire d'arête fine (1.5–3.5px externes uniquement -> 0 voile blanc, 0 ruban interne)
       float rimNz = sqrt(max(0.06, 1.0 - dot(rimN2d, rimN2d)));
-      float fresnel = pow(1.0 - rimNz, 3.6) * edgeHairline;
+      float fresnel = pow(1.0 - rimNz, 4.0) * edgeHairline;
       float upBias = clamp(-rimDir.y, 0.0, 1.0);
       float dnBias = clamp( rimDir.y, 0.0, 1.0);
-      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.08 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
-      float topSpec = upBias * edgeHairline * 0.16 * touchWave;
-      float botSpec = dnBias * edgeHairline * 0.08;
+      float touchWave = 1.0 + (1.0 - uHasFinePointer) * (0.06 * sin((cssPx.x / max(1.0, sizeCss.x)) * 3.14159 + uTouchShimmer));
+      float topSpec = upBias * edgeHairline * 0.14 * touchWave;
+      float botSpec = dnBias * edgeHairline * 0.07;
       float mouseSpot = uHasFinePointer * exp(-length(cssPx - uMouseLocal) / 240.0) * edgeHairline;
 
-      vec3 specColor = mix(vec3(1.0), vec3(0.76, 0.84, 1.0), uDarkMode);
+      vec3 specColor = mix(vec3(1.0), vec3(0.78, 0.86, 1.0), uDarkMode);
       vec3 botColor  = mix(vec3(0.23, 0.30, 0.84), vec3(0.38, 0.46, 1.0), uDarkMode);
 
-      vec3 specRGB = specColor * (fresnel * mix(0.18, 0.16, uDarkMode) + topSpec * mix(0.24, 0.15, uDarkMode) + mouseSpot * 0.18)
-                   + botColor  * (botSpec * mix(0.12, 0.18, uDarkMode));
-      specRGB = clamp(specRGB, 0.0, 0.65);
+      vec3 specRGB = specColor * (fresnel * mix(0.16, 0.14, uDarkMode) + topSpec * mix(0.22, 0.14, uDarkMode) + mouseSpot * 0.16)
+                   + botColor  * (botSpec * mix(0.10, 0.16, uDarkMode));
+      specRGB = clamp(specRGB, 0.0, 0.58);
       float specA = max(specRGB.r, max(specRGB.g, specRGB.b));
 
       // Composition prémultipliée SRC_OVER native Metal avec verrouillage de phase 8-bit + Bayer 4x4
@@ -878,6 +876,8 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     const exactCssH = physH / texScale;
     const ctx = targetCanvas.getContext('2d');
     ctx.setTransform(texScale, 0, 0, texScale, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
     const isDark = state.isDark;
     const sy = window.scrollY;
@@ -1285,21 +1285,21 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
   }
 
   function planMultiTileLayout() {
-    if (!gl) return;
+    if (!gl || state.glContextLost || (gl.isContextLost && gl.isContextLost())) return;
     const overlap = OPTICS.webgl.tileOverlapCss;
     const startY = -OPTICS.webgl.topOverscrollCss;
     const totalCoverNeeded = Math.max(state.docHeight + OPTICS.webgl.bottomOverscrollCss, state.vh + 480);
 
-    // Calcul adaptatif garantissant 100% de couverture jusqu'au footer (même sur glMaxTexSize = 4096)
+    // Résolution Retina cristalline (2.0x–2.25x sur mobile, 1.65x–2.0x sur desktop) avec jusqu'à 6 tuiles sur GPU 4096
     glTexScale = state.isCompact
-      ? Math.min(1.35, Math.max(1.15, state.dpr * 0.45))
-      : Math.min(1.60, Math.max(1.25, state.dpr * 0.85));
+      ? (state.dpr >= 2.5 ? 2.25 : 2.0)
+      : Math.min(2.0, Math.max(1.65, state.dpr));
 
     let maxCssDim = Math.floor(glMaxTexSize / glTexScale);
-    const maxCoverWith4 = startY + (MAX_TILES - 1) * (maxCssDim - overlap) + maxCssDim;
-    if (maxCoverWith4 < totalCoverNeeded) {
+    const maxCover = startY + (MAX_TILES - 1) * (maxCssDim - overlap) + maxCssDim;
+    if (maxCover < totalCoverNeeded) {
       const reqSpan = Math.ceil((totalCoverNeeded - startY - overlap) / MAX_TILES) + overlap;
-      glTexScale = Math.max(0.85, Math.min(glTexScale, (glMaxTexSize - 16) / Math.max(1, reqSpan)));
+      glTexScale = Math.max(1.25, Math.min(glTexScale, (glMaxTexSize - 16) / Math.max(1, reqSpan)));
       maxCssDim = Math.floor(glMaxTexSize / glTexScale);
     }
 
@@ -1361,14 +1361,22 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       t.ready = false;
     }
 
-    glTileSplit1 = glTiles.length >= 2 ? (glTiles[1].originY + overlap * 0.5) : 999999;
-    glTileSplit2 = glTiles.length >= 3 ? (glTiles[2].originY + overlap * 0.5) : 999999;
-    glTileSplit3 = glTiles.length >= 4 ? (glTiles[3].originY + overlap * 0.5) : 999999;
+    for (let i = 0; i < MAX_TILES - 1; i++) {
+      glTileSplits[i] = (i + 1 < glTiles.length) ? (glTiles[i + 1].originY + overlap * 0.5) : 999999;
+    }
     glStaticUniformsDirty = true;
   }
 
+  function releaseIdleRasterCanvas() {
+    if (glSharedRasterCanvas && !glTiles.some(t => !t.ready)) {
+      glSharedRasterCanvas.width = 1;
+      glSharedRasterCanvas.height = 1;
+    }
+  }
+
   function rasterizeSingleTile(tileIndex) {
-    if (!gl || tileIndex < 0 || tileIndex >= glTiles.length) return;
+    if (!gl || state.glContextLost || (gl.isContextLost && gl.isContextLost())) return;
+    if (tileIndex < 0 || tileIndex >= glTiles.length) return;
     if (state.isScrolling) state.perfScrollRasters++;
     state.perfTotalBuilds++;
 
@@ -1419,15 +1427,20 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     glStaticUniformsDirty = true;
 
     const readyCount = glTiles.filter(t => t.ready).length;
-    state.statusText = `OK (${readyCount}/${glTiles.length} Tiles ${tile.physW}x${tile.physH} GPU)`;
+    state.statusText = `OK (${readyCount}/${glTiles.length} Tiles ${tile.physW}x${tile.physH} @${glTexScale.toFixed(2)}x)`;
+    if (readyCount === glTiles.length) {
+      releaseIdleRasterCanvas();
+    }
   }
 
   function findTileIndexForDocY(docY) {
     if (glTiles.length <= 1) return 0;
-    if (glTiles.length >= 4 && docY >= glTileSplit3) return 3;
-    if (glTiles.length >= 3 && docY >= glTileSplit2) return 2;
-    if (glTiles.length >= 2 && docY >= glTileSplit1) return 1;
-    return 0;
+    let idx = 0;
+    for (let i = 0; i < glTiles.length - 1; i++) {
+      if (docY >= glTileSplits[i]) idx = i + 1;
+      else break;
+    }
+    return idx;
   }
 
   function findPrimaryTileForScroll(sy) {
@@ -1505,7 +1518,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
 
   // Patch GPU ultra-rapide (< 1.5 ms) d'une bande verticale [docTop .. docBottom] via texSubImage2D
   function patchWebGlTileBand(docTop, docBottom, allowCrossOrigin = false) {
-    if (state.pipeline !== 'webgl' || !gl || glTiles.length === 0) return;
+    if (state.pipeline !== 'webgl' || !gl || state.glContextLost || (gl.isContextLost && gl.isContextLost()) || glTiles.length === 0) return;
     const clampedTop = Math.max(-OPTICS.webgl.topOverscrollCss, Math.floor(docTop));
     const clampedBot = Math.ceil(docBottom);
     if (clampedBot <= clampedTop + 4) return;
@@ -1733,7 +1746,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
   }
 
   function renderWebGlFrame(force = false) {
-    if (state.pipeline !== 'webgl' || !gl || !glProgram || glTiles.length === 0) return;
+    if (state.pipeline !== 'webgl' || !gl || !glProgram || state.glContextLost || (gl.isContextLost && gl.isContextLost()) || glTiles.length === 0) return;
 
     const sy = window.scrollY;
     const sx = window.scrollX;
@@ -1774,7 +1787,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     if (glStaticUniformsDirty) {
       glStaticUniformsDirty = false;
       const bezelPx = state.isCompact
-        ? Math.min(14.5, Math.max(10.5, OPTICS.webgl.bezelMobilePx))
+        ? Math.min(15.5, Math.max(11.0, OPTICS.webgl.bezelMobilePx))
         : OPTICS.webgl.bezelDesktopPx;
       const refractionPx = state.isCompact
         ? OPTICS.webgl.refractionMobilePx
@@ -1784,29 +1797,21 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
         : OPTICS.webgl.dispersionDesktop;
       const hasFine = (!coarsePointerQuery.matches && !reducedMotionQuery.matches) ? 1.0 : 0.0;
 
-      const t0 = glTiles[0];
-      const t1 = glTiles[1] || t0;
-      const t2 = glTiles[2] || t1;
-      const t3 = glTiles[3] || t2;
+      const tLast = glTiles[glTiles.length - 1];
+      for (let i = 0; i < MAX_TILES; i++) {
+        const ti = glTiles[i] || tLast;
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, ti.tex);
+        gl.uniform1i(glUniforms[`uTile${i}`], i);
+        glTileOrigins[i] = ti.originY;
+        glTileHeights[i] = ti.exactCssH;
+      }
 
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, t0.tex);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, t1.tex);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, t2.tex);
-      gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_2D, t3.tex);
-
-      gl.uniform1i(glUniforms.uTile0, 0);
-      gl.uniform1i(glUniforms.uTile1, 1);
-      gl.uniform1i(glUniforms.uTile2, 2);
-      gl.uniform1i(glUniforms.uTile3, 3);
       gl.uniform1i(glUniforms.uTileCount, glTiles.length);
-      gl.uniform1f(glUniforms.uTileWidthCss, t0.exactCssW);
-      gl.uniform4f(glUniforms.uTileOriginY, t0.originY, t1.originY, t2.originY, t3.originY);
-      gl.uniform4f(glUniforms.uTileHeightCss, t0.exactCssH, t1.exactCssH, t2.exactCssH, t3.exactCssH);
-      gl.uniform3f(glUniforms.uTileSplits, glTileSplit1, glTileSplit2, glTileSplit3);
+      gl.uniform1f(glUniforms.uTileWidthCss, glTiles[0].exactCssW);
+      gl.uniform1fv(glUniforms.uTileOriginY, glTileOrigins);
+      gl.uniform1fv(glUniforms.uTileHeightCss, glTileHeights);
+      gl.uniform1fv(glUniforms.uTileSplits, glTileSplits);
 
       gl.uniform2f(glUniforms.uResolution, pw, ph);
       gl.uniform1f(glUniforms.uDpr, dpr);
@@ -1860,30 +1865,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     }
   }
 
-  function setupWebGlPipeline() {
-    if (state.pipeline !== 'webgl' || glCanvas) return;
-
-    glCanvas = document.createElement('canvas');
-    glCanvas.className = 'lg-webgl-canvas';
-    glCanvas.setAttribute('aria-hidden', 'true');
-
-    // premultipliedAlpha: true = format natif CoreAnimation / Metal Safari iOS & macOS (0 frange alpha)
-    const ctxAttrs = { alpha: true, premultipliedAlpha: true, antialias: true, depth: false, stencil: false };
-    gl = glCanvas.getContext('webgl2', ctxAttrs) ||
-         glCanvas.getContext('webgl', ctxAttrs) ||
-         glCanvas.getContext('experimental-webgl', ctxAttrs);
-
-    if (!gl) {
-      state.statusText = 'ERR_NO_WEBGL';
-      glCanvas = null;
-      return;
-    }
-
+  function initWebGlResources() {
+    if (!gl) return false;
     glMaxTexSize = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
 
     const vs = compileGlShader(gl, gl.VERTEX_SHADER, GL_VERTEX_SRC);
     const fs = compileGlShader(gl, gl.FRAGMENT_SHADER, GL_FRAGMENT_SRC);
-    if (!vs || !fs) return;
+    if (!vs || !fs) return false;
 
     glProgram = gl.createProgram();
     gl.attachShader(glProgram, vs);
@@ -1891,7 +1879,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     gl.linkProgram(glProgram);
     if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
       state.statusText = 'ERR_GL_LINK';
-      return;
+      return false;
     }
     gl.useProgram(glProgram);
 
@@ -1907,11 +1895,13 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       uTile1: gl.getUniformLocation(glProgram, 'uTile1'),
       uTile2: gl.getUniformLocation(glProgram, 'uTile2'),
       uTile3: gl.getUniformLocation(glProgram, 'uTile3'),
+      uTile4: gl.getUniformLocation(glProgram, 'uTile4'),
+      uTile5: gl.getUniformLocation(glProgram, 'uTile5'),
       uTileCount: gl.getUniformLocation(glProgram, 'uTileCount'),
       uTileWidthCss: gl.getUniformLocation(glProgram, 'uTileWidthCss'),
-      uTileOriginY: gl.getUniformLocation(glProgram, 'uTileOriginY'),
-      uTileHeightCss: gl.getUniformLocation(glProgram, 'uTileHeightCss'),
-      uTileSplits: gl.getUniformLocation(glProgram, 'uTileSplits'),
+      uTileOriginY: gl.getUniformLocation(glProgram, 'uTileOriginY[0]') || gl.getUniformLocation(glProgram, 'uTileOriginY'),
+      uTileHeightCss: gl.getUniformLocation(glProgram, 'uTileHeightCss[0]') || gl.getUniformLocation(glProgram, 'uTileHeightCss'),
+      uTileSplits: gl.getUniformLocation(glProgram, 'uTileSplits[0]') || gl.getUniformLocation(glProgram, 'uTileSplits'),
       uResolution: gl.getUniformLocation(glProgram, 'uResolution'),
       uDpr: gl.getUniformLocation(glProgram, 'uDpr'),
       uNavOrigin: gl.getUniformLocation(glProgram, 'uNavOrigin'),
@@ -1929,6 +1919,70 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       uSubRects: gl.getUniformLocation(glProgram, 'uSubRects[0]') || gl.getUniformLocation(glProgram, 'uSubRects'),
       uSubParams: gl.getUniformLocation(glProgram, 'uSubParams[0]') || gl.getUniformLocation(glProgram, 'uSubParams')
     };
+
+    glTiles = [];
+    glStaticUniformsDirty = true;
+    return true;
+  }
+
+  function setupWebGlPipeline() {
+    if (state.pipeline !== 'webgl' || glCanvas) return;
+
+    glCanvas = document.createElement('canvas');
+    glCanvas.className = 'lg-webgl-canvas';
+    glCanvas.setAttribute('aria-hidden', 'true');
+
+    // premultipliedAlpha: true = format natif CoreAnimation / Metal Safari iOS & macOS (antialias SDF analytique)
+    const ctxAttrs = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false };
+    gl = glCanvas.getContext('webgl2', ctxAttrs) ||
+         glCanvas.getContext('webgl', ctxAttrs) ||
+         glCanvas.getContext('experimental-webgl', ctxAttrs);
+
+    if (!gl) {
+      state.statusText = 'ERR_NO_WEBGL';
+      glCanvas = null;
+      return;
+    }
+
+    // Résilience iOS Safari : reprise instantanée après perte de contexte WebGL en arrière-plan
+    glCanvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      state.glContextLost = true;
+      state.statusText = 'CONTEXT_LOST';
+      glProgram = null;
+      glTiles = [];
+    }, false);
+
+    glCanvas.addEventListener('webglcontextrestored', () => {
+      state.glContextLost = false;
+      state.glContextRestores++;
+      if (initWebGlResources()) {
+        refreshLayoutMetrics();
+        updateWebGlSubButtonUniforms();
+        rebuildAllWebGlTilesImmediateFirst();
+      }
+    }, false);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || state.pipeline !== 'webgl' || !gl) return;
+      if (gl.isContextLost && gl.isContextLost()) return;
+      if (state.glContextLost || !glProgram || glTiles.length === 0) {
+        state.glContextLost = false;
+        if (initWebGlResources()) {
+          refreshLayoutMetrics();
+          updateWebGlSubButtonUniforms();
+          rebuildAllWebGlTilesImmediateFirst();
+        }
+      } else {
+        syncNavBoxExact();
+        renderWebGlFrame(true);
+        if (glTiles.some(t => !t.ready)) {
+          scheduleRemainingIdleTiles(16);
+        }
+      }
+    });
+
+    if (!initWebGlResources()) return;
 
     const tint = document.createElement('div');
     tint.className = 'lg-mirror-tint';
@@ -2874,7 +2928,7 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     if (!debugEnabled) return;
     const hud = document.createElement('aside');
     hud.className = 'lg-debug-hud';
-    hud.setAttribute('aria-label', 'Liquid Glass V34 Diagnostic HUD');
+    hud.setAttribute('aria-label', 'Liquid Glass V35 Diagnostic HUD');
     document.body.appendChild(hud);
 
     let frames = 0;
@@ -2889,14 +2943,14 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
         const curScroll = Math.round(window.scrollY);
         const base = window.location.pathname;
         hud.innerHTML =
-          `<strong>LIQUID GLASS V34</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
+          `<strong>LIQUID GLASS V35</strong> &bull; engine: <code>${state.engineLabel}</code> ` +
           `(family: <code>${engineInfo.family}</code>)<br>` +
           `nav: <code>${state.navWidth}x${state.navHeight}</code> &bull; ` +
           `vp: <code>${window.innerWidth}x${window.innerHeight} @${state.dpr.toFixed(1)}x</code> &bull; ` +
           `status: <code>${state.statusText}</code> &bull; <code>${state.fps} FPS</code><br>` +
           `<span class="lg-debug-links">Switch: ` +
           ['auto', 'svg', 'webgl', 'mirror']
-            .map(m => `<a href="${base}?v=34&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
+            .map(m => `<a href="${base}?v=35&lg_engine=${m}&lg_debug=1&scroll=${curScroll}">${m}</a>`)
             .join(' &middot; ') +
           `</span>`;
       }
@@ -2916,8 +2970,8 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
     const lastTile = glTiles.length ? glTiles[glTiles.length - 1] : null;
 
     return {
-      version: 34,
-      curveProfile: 'C3_SEAMLESS',
+      version: 35,
+      curveProfile: 'C3_UNIFIED_3CH_RETINA',
       pipeline: state.pipeline,
       engineLabel: state.engineLabel,
       engineFamily: engineInfo.family,
@@ -2928,6 +2982,9 @@ Architecture multi-moteurs (Vrai Safari macOS/iOS Metal, WebKit @3x & Chromium) 
       isDark: state.isDark,
       dpr: state.dpr,
       canvasDpr: state.canvasDpr,
+      texScale: Math.round(glTexScale * 100) / 100,
+      glContextLost: state.glContextLost,
+      glContextRestores: state.glContextRestores,
       navWidth: state.navWidth,
       navHeight: state.navHeight,
       navTop: state.navTop,

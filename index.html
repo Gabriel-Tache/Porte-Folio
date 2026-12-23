@@ -13,24 +13,24 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="https://unicons.iconscout.com/release/v4.0.8/css/line.css">
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=35">
   <link rel="shortcut icon" href="https://gabriel-tache.github.io/PF-Final/Capture%20d'%C3%A9cran%202025-03-05%20144338.png" type="image/x-icon">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css" rel="stylesheet">
 
   <title>Gabriel Taché | Ingénieur Cybersécurité, Systèmes &amp; Réseaux</title>
 </head>
 <body>
-  <!-- MOTEUR OPTIQUE SVG LIQUID GLASS V34 (PIPELINE BLINK NATIF + COURBE C3 & DITHERING BAYER) -->
+  <!-- MOTEUR OPTIQUE SVG LIQUID GLASS V35 (PIPELINE BLINK NATIF + COURBE C3, BAYER 4x4 & VERRE CRISTALLIN) -->
   <svg class="svg-optical-engine" aria-hidden="true">
     <defs>
-      <!-- 1. Filtre Optique de la Navbar (Réfraction C2 + Dispersion Chromatique RVB 3 canaux) -->
+      <!-- 1. Filtre Optique de la Navbar (Réfraction C3 + Dispersion Chromatique RVB 3 canaux) -->
       <filter id="lg-navbar-filter" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
         <feImage id="lg-navbar-map" result="normalMap" preserveAspectRatio="none" color-interpolation-filters="sRGB" />
-        <feDisplacementMap id="lg-nav-disp-r" in="SourceGraphic" in2="normalMap" scale="31.5" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispR" />
+        <feDisplacementMap id="lg-nav-disp-r" in="SourceGraphic" in2="normalMap" scale="33.3" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispR" />
         <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="chanR" />
         <feDisplacementMap id="lg-nav-disp-g" in="SourceGraphic" in2="normalMap" scale="45.0" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispG" />
         <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="chanG" />
-        <feDisplacementMap id="lg-nav-disp-b" in="SourceGraphic" in2="normalMap" scale="58.5" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispB" />
+        <feDisplacementMap id="lg-nav-disp-b" in="SourceGraphic" in2="normalMap" scale="56.7" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="dispB" />
         <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="chanB" />
         <feComposite in="chanR" in2="chanG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="rg" />
         <feComposite in="rg" in2="chanB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="refracted" />
@@ -39,11 +39,11 @@
       <!-- 2. Filtre Optique pour Boutons, Tags & Badges autonomes (.lg-btn) -->
       <filter id="lg-btn-filter" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
         <feImage id="lg-btn-map" result="btnMap" preserveAspectRatio="none" color-interpolation-filters="sRGB" />
-        <feDisplacementMap id="lg-btn-disp-r" in="SourceGraphic" in2="btnMap" scale="24.6" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bR" />
+        <feDisplacementMap id="lg-btn-disp-r" in="SourceGraphic" in2="btnMap" scale="26.0" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bR" />
         <feColorMatrix in="bR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="cR" />
         <feDisplacementMap id="lg-btn-disp-g" in="SourceGraphic" in2="btnMap" scale="35.1" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bG" />
         <feColorMatrix in="bG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="cG" />
-        <feDisplacementMap id="lg-btn-disp-b" in="SourceGraphic" in2="btnMap" scale="45.6" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bB" />
+        <feDisplacementMap id="lg-btn-disp-b" in="SourceGraphic" in2="btnMap" scale="44.2" xChannelSelector="R" yChannelSelector="G" color-interpolation-filters="sRGB" result="bB" />
         <feColorMatrix in="bB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" color-interpolation-filters="sRGB" result="cB" />
         <feComposite in="cR" in2="cG" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="cRG" />
         <feComposite in="cRG" in2="cB" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" color-interpolation-filters="sRGB" result="btnRefracted" />
@@ -857,7 +857,7 @@
 
   <script src="https://unpkg.com/typed.js@2.0.16/dist/typed.umd.js" defer></script>
   <script src="https://unpkg.com/scrollreveal" defer></script>
-  <script src="liquid-glass.js?v=34" defer></script>
-  <script src="script.js?v=34" defer></script>
+  <script src="liquid-glass.js?v=35" defer></script>
+  <script src="script.js?v=35" defer></script>
 </body>
 </html>
